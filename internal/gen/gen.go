@@ -193,6 +193,13 @@ type methodData struct {
 	Params   []paramData
 	Results  []string // result types
 	Variadic bool
+	// CtxField and CtxType are set when the first parameter is a
+	// context.Context, so Delay can end when it is cancelled.
+	CtxField string
+	CtxType  string
+	// ErrResult is the index of the error result returned on
+	// cancellation, or -1.
+	ErrResult int
 }
 
 type paramData struct {
@@ -216,6 +223,7 @@ type builder struct {
 func generatePackage(p *packages.Package, names []string, output string) (File, error) {
 	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{
 		"testing": "testing",
+		"time":    "time",
 		"mock":    mockImportPath,
 	}}
 	data := fileData{Package: p.Name}
@@ -236,7 +244,7 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 		}
 	}
 
-	all := map[string]string{"testing": "testing", mockImportPath: "mock"}
+	all := map[string]string{"testing": "testing", "time": "time", mockImportPath: "mock"}
 	maps.Copy(all, b.imports)
 	for _, ip := range slices.Sorted(maps.Keys(all)) {
 		alias := all[ip]
@@ -361,7 +369,7 @@ func (b *builder) mock(name string) (mockData, error) {
 
 func (b *builder) method(fn *types.Func) methodData {
 	sig := fn.Signature()
-	md := methodData{Name: fn.Name(), TName: upperFirst(fn.Name()), Variadic: sig.Variadic()}
+	md := methodData{Name: fn.Name(), TName: upperFirst(fn.Name()), Variadic: sig.Variadic(), ErrResult: -1}
 	fieldNames := map[string]bool{}
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
@@ -385,7 +393,20 @@ func (b *builder) method(fn *types.Func) methodData {
 	for i := range sig.Results().Len() {
 		md.Results = append(md.Results, b.typeString(sig.Results().At(i).Type()))
 	}
+	if sig.Params().Len() > 0 && isContext(sig.Params().At(0).Type()) {
+		md.CtxField, md.CtxType = md.Params[0].Field, md.Params[0].FieldType
+		if n := sig.Results().Len(); n > 0 && types.Identical(sig.Results().At(n-1).Type(), errorType) {
+			md.ErrResult = n - 1
+		}
+	}
 	return md
+}
+
+var errorType = types.Universe.Lookup("error").Type()
+
+func isContext(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
 }
 
 // reserved are identifiers the generated code uses inside mock methods.
@@ -418,6 +439,10 @@ func (b *builder) qualifier(p *types.Package) string {
 	}
 	if alias, ok := b.imports[p.Path()]; ok {
 		return alias
+	}
+	if b.used[p.Name()] == p.Path() { // an import the generated code always has, e.g. time
+		b.imports[p.Path()] = p.Name()
+		return p.Name()
 	}
 	alias := uniqueName(p.Name(), func(s string) bool { return b.used[s] != "" || reserved[s] })
 	b.imports[p.Path()] = alias

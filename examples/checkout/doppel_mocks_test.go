@@ -4,6 +4,7 @@ package checkout
 
 import (
 	"testing"
+	"time"
 
 	"github.com/lucian-augusto/doppel/mock"
 )
@@ -113,6 +114,14 @@ func (c *MockOrderRepoFindCall) AnyTimes() *MockOrderRepoFindCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockOrderRepoFindCall) Delay(d time.Duration) *MockOrderRepoFindCall {
+	c.c.Delay(d)
+	return c
+}
+
 // Save stubs calls to Save with exactly these arguments.
 func (w MockOrderRepoWhen) Save(order Order) *MockOrderRepoSaveCall {
 	return &MockOrderRepoSaveCall{w.m.save.Expect(mock.Value(order))}
@@ -158,6 +167,14 @@ func (c *MockOrderRepoSaveCall) Once() *MockOrderRepoSaveCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockOrderRepoSaveCall) AnyTimes() *MockOrderRepoSaveCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockOrderRepoSaveCall) Delay(d time.Duration) *MockOrderRepoSaveCall {
+	c.c.Delay(d)
 	return c
 }
 
@@ -307,6 +324,14 @@ func (c *MockPaymentGatewayChargeCall) AnyTimes() *MockPaymentGatewayChargeCall 
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockPaymentGatewayChargeCall) Delay(d time.Duration) *MockPaymentGatewayChargeCall {
+	c.c.Delay(d)
+	return c
+}
+
 // Refund stubs calls to Refund with exactly these arguments.
 func (w MockPaymentGatewayWhen) Refund(payment Payment) *MockPaymentGatewayRefundCall {
 	return &MockPaymentGatewayRefundCall{w.m.refund.Expect(mock.Value(payment))}
@@ -352,6 +377,14 @@ func (c *MockPaymentGatewayRefundCall) Once() *MockPaymentGatewayRefundCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockPaymentGatewayRefundCall) AnyTimes() *MockPaymentGatewayRefundCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockPaymentGatewayRefundCall) Delay(d time.Duration) *MockPaymentGatewayRefundCall {
+	c.c.Delay(d)
 	return c
 }
 

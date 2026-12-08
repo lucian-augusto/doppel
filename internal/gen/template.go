@@ -55,7 +55,11 @@ func New{{.Name}}{{.TParams}}(t testing.TB, opts ...mock.Option) *{{.Name}}{{.TA
 	return &{{.Name}}{{.TArgs}}{
 {{- range .Methods}}
 		{{.Field}}: mock.NewMethod[{{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}, {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}](b, "{{.Name}}", []string{ {{- paramNames .Params -}} },
-			func({{if .Params}}a{{else}}_{{end}} {{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}) []any { return {{if .Params}}[]any{ {{- flatten .Params -}} }{{else}}nil{{end}} }),
+			func({{if .Params}}a{{else}}_{{end}} {{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}) []any { return {{if .Params}}[]any{ {{- flatten .Params -}} }{{else}}nil{{end}} })
+{{- if .CtxField}}.
+			WithContext(func(a {{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}) {{.CtxType}} { return a.{{.CtxField}} },
+				{{if ge .ErrResult 0}}func(err error) {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}} { return {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}{R{{.ErrResult}}: err} }{{else}}nil{{end}})
+{{- end}},
 {{- end}}
 	}
 }
@@ -134,6 +138,14 @@ func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Once() *{{$mock.Name}}{{.T
 // AnyTimes allows any number of calls, including none.
 func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) AnyTimes() *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Delay(d time.Duration) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
+	c.c.Delay(d)
 	return c
 }
 {{end}}

@@ -98,6 +98,14 @@ func (c *MockLoggerLogCall) AnyTimes() *MockLoggerLogCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockLoggerLogCall) Delay(d time.Duration) *MockLoggerLogCall {
+	c.c.Delay(d)
+	return c
+}
+
 // Verify checks calls already received: m.Verify().Method(args).Once().
 func (m *MockLogger) Verify() MockLoggerVerify { return MockLoggerVerify{m} }
 
@@ -251,6 +259,14 @@ func (c *MockStoreGetCall[K, V]) AnyTimes() *MockStoreGetCall[K, V] {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockStoreGetCall[K, V]) Delay(d time.Duration) *MockStoreGetCall[K, V] {
+	c.c.Delay(d)
+	return c
+}
+
 // Keys stubs calls to Keys with exactly these arguments.
 func (w MockStoreWhen[K, V]) Keys() *MockStoreKeysCall[K, V] {
 	return &MockStoreKeysCall[K, V]{w.m.keys.Expect()}
@@ -291,6 +307,14 @@ func (c *MockStoreKeysCall[K, V]) Once() *MockStoreKeysCall[K, V] {
 // AnyTimes allows any number of calls, including none.
 func (c *MockStoreKeysCall[K, V]) AnyTimes() *MockStoreKeysCall[K, V] {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockStoreKeysCall[K, V]) Delay(d time.Duration) *MockStoreKeysCall[K, V] {
+	c.c.Delay(d)
 	return c
 }
 
@@ -339,6 +363,14 @@ func (c *MockStorePutCall[K, V]) Once() *MockStorePutCall[K, V] {
 // AnyTimes allows any number of calls, including none.
 func (c *MockStorePutCall[K, V]) AnyTimes() *MockStorePutCall[K, V] {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockStorePutCall[K, V]) Delay(d time.Duration) *MockStorePutCall[K, V] {
+	c.c.Delay(d)
 	return c
 }
 
@@ -429,7 +461,9 @@ func NewMockStream(t testing.TB, opts ...mock.Option) *MockStream {
 		close: mock.NewMethod[MockStreamCloseArgs, mockStreamCloseRets](b, "Close", []string{},
 			func(_ MockStreamCloseArgs) []any { return nil }),
 		read: mock.NewMethod[MockStreamReadArgs, mockStreamReadRets](b, "Read", []string{"ctx", "p"},
-			func(a MockStreamReadArgs) []any { return []any{a.Ctx, a.P} }),
+			func(a MockStreamReadArgs) []any { return []any{a.Ctx, a.P} }).
+			WithContext(func(a MockStreamReadArgs) context.Context { return a.Ctx },
+				func(err error) mockStreamReadRets { return mockStreamReadRets{R1: err} }),
 	}
 }
 
@@ -494,6 +528,14 @@ func (c *MockStreamCloseCall) AnyTimes() *MockStreamCloseCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockStreamCloseCall) Delay(d time.Duration) *MockStreamCloseCall {
+	c.c.Delay(d)
+	return c
+}
+
 // Read stubs calls to Read with exactly these arguments.
 func (w MockStreamWhen) Read(ctx context.Context, p []byte) *MockStreamReadCall {
 	return &MockStreamReadCall{w.m.read.Expect(mock.Value(ctx), mock.Value(p))}
@@ -539,6 +581,14 @@ func (c *MockStreamReadCall) Once() *MockStreamReadCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockStreamReadCall) AnyTimes() *MockStreamReadCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockStreamReadCall) Delay(d time.Duration) *MockStreamReadCall {
+	c.c.Delay(d)
 	return c
 }
 
@@ -641,7 +691,9 @@ func NewMockWeird(t testing.TB, opts ...mock.Option) *MockWeird {
 		do: mock.NewMethod[MockWeirdDoArgs, mockWeirdDoRets](b, "Do", []string{"p0", "p1"},
 			func(a MockWeirdDoArgs) []any { return []any{a.P0, a.P1} }),
 		ping: mock.NewMethod[MockWeirdPingArgs, mockWeirdPingRets](b, "Ping", []string{"context"},
-			func(a MockWeirdPingArgs) []any { return []any{a.Context} }),
+			func(a MockWeirdPingArgs) []any { return []any{a.Context} }).
+			WithContext(func(a MockWeirdPingArgs) context.Context { return a.Context },
+				func(err error) mockWeirdPingRets { return mockWeirdPingRets{R0: err} }),
 	}
 }
 
@@ -716,6 +768,14 @@ func (c *MockWeirdApplyCall) AnyTimes() *MockWeirdApplyCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockWeirdApplyCall) Delay(d time.Duration) *MockWeirdApplyCall {
+	c.c.Delay(d)
+	return c
+}
+
 // Blank stubs calls to Blank with exactly these arguments.
 func (w MockWeirdWhen) Blank(p0 string, p1 int) *MockWeirdBlankCall {
 	return &MockWeirdBlankCall{w.m.blank.Expect(mock.Value(p0), mock.Value(p1))}
@@ -761,6 +821,14 @@ func (c *MockWeirdBlankCall) Once() *MockWeirdBlankCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockWeirdBlankCall) AnyTimes() *MockWeirdBlankCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockWeirdBlankCall) Delay(d time.Duration) *MockWeirdBlankCall {
+	c.c.Delay(d)
 	return c
 }
 
@@ -812,6 +880,14 @@ func (c *MockWeirdDoCall) AnyTimes() *MockWeirdDoCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockWeirdDoCall) Delay(d time.Duration) *MockWeirdDoCall {
+	c.c.Delay(d)
+	return c
+}
+
 // Ping stubs calls to Ping with exactly these arguments.
 func (w MockWeirdWhen) Ping(p0 context.Context) *MockWeirdPingCall {
 	return &MockWeirdPingCall{w.m.ping.Expect(mock.Value(p0))}
@@ -857,6 +933,14 @@ func (c *MockWeirdPingCall) Once() *MockWeirdPingCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockWeirdPingCall) AnyTimes() *MockWeirdPingCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockWeirdPingCall) Delay(d time.Duration) *MockWeirdPingCall {
+	c.c.Delay(d)
 	return c
 }
 
@@ -1030,6 +1114,14 @@ func (c *MockSchedulerCallsCall) AnyTimes() *MockSchedulerCallsCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockSchedulerCallsCall) Delay(d time.Duration) *MockSchedulerCallsCall {
+	c.c.Delay(d)
+	return c
+}
+
 // When stubs calls to When with exactly these arguments.
 func (w MockSchedulerWhen) When(at time.Time) *MockSchedulerWhenCall {
 	return &MockSchedulerWhenCall{w.m.when.Expect(mock.Value(at))}
@@ -1075,6 +1167,14 @@ func (c *MockSchedulerWhenCall) Once() *MockSchedulerWhenCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockSchedulerWhenCall) AnyTimes() *MockSchedulerWhenCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockSchedulerWhenCall) Delay(d time.Duration) *MockSchedulerWhenCall {
+	c.c.Delay(d)
 	return c
 }
 
@@ -1212,6 +1312,14 @@ func (c *MockClockTypeCall) AnyTimes() *MockClockTypeCall {
 	return c
 }
 
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockClockTypeCall) Delay(d time.Duration) *MockClockTypeCall {
+	c.c.Delay(d)
+	return c
+}
+
 // now stubs calls to now with exactly these arguments.
 func (w MockClockWhen) now() *MockClockNowCall {
 	return &MockClockNowCall{w.m.now_.Expect()}
@@ -1252,6 +1360,14 @@ func (c *MockClockNowCall) Once() *MockClockNowCall {
 // AnyTimes allows any number of calls, including none.
 func (c *MockClockNowCall) AnyTimes() *MockClockNowCall {
 	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockClockNowCall) Delay(d time.Duration) *MockClockNowCall {
+	c.c.Delay(d)
 	return c
 }
 
