@@ -1,12 +1,14 @@
 package mock
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const unlimited = math.MaxInt
@@ -21,6 +23,10 @@ type Method[A, R any] struct {
 	name    string
 	params  []string
 	flatten func(A) []any
+
+	// Set by WithContext for methods taking a context.Context.
+	ctxOf    func(A) context.Context
+	onCancel func(error) R
 
 	mu    sync.Mutex
 	stubs []*Call[A, R]
@@ -43,6 +49,16 @@ func NewMethod[A, R any](b *Base, name string, params []string, flatten func(A) 
 	return m
 }
 
+// WithContext tells the engine how to find a call's context.Context, so a
+// Delay ends early when it is cancelled. onCancel builds the results to
+// return then, carrying the context's error; nil means zero results.
+// Generated constructors call it for methods whose first parameter is a
+// context.Context.
+func (m *Method[A, R]) WithContext(ctxOf func(A) context.Context, onCancel func(error) R) *Method[A, R] {
+	m.ctxOf, m.onCancel = ctxOf, onCancel
+	return m
+}
+
 // T returns the test the mock belongs to. Generated methods call
 // T().Helper() so failures are reported at the line that called the mock.
 func (m *Method[A, R]) T() testing.TB { return m.base.t }
@@ -58,6 +74,7 @@ type Call[A, R any] struct {
 
 	// guarded by method.mu
 	answer   func(A) R
+	delay    time.Duration
 	min, max int
 	count    int
 }
@@ -87,6 +104,16 @@ func (c *Call[A, R]) Do(fn func(A) R) *Call[A, R] {
 	c.method.mu.Lock()
 	defer c.method.mu.Unlock()
 	c.answer = fn
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error (see
+// WithContext). Inside clock.Test the wait takes no real time.
+func (c *Call[A, R]) Delay(d time.Duration) *Call[A, R] {
+	c.method.mu.Lock()
+	defer c.method.mu.Unlock()
+	c.delay = d
 	return c
 }
 
@@ -134,11 +161,13 @@ func (m *Method[A, R]) Invoke(args A) R {
 		exhausted = c
 	}
 	var answer func(A) R
+	var delay time.Duration
 	var failure string
 	switch {
 	case chosen != nil:
 		chosen.count++
 		answer = chosen.answer
+		delay = chosen.delay
 	case exhausted != nil:
 		exhausted.count++
 		failure = fmt.Sprintf("doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
@@ -157,11 +186,41 @@ func (m *Method[A, R]) Invoke(args A) R {
 	if failure != "" {
 		m.base.t.Errorf("%s", failure)
 	}
+	if delay > 0 {
+		if r, cancelled := m.wait(args, delay); cancelled {
+			return r
+		}
+	}
 	if answer == nil {
 		var zero R
 		return zero
 	}
 	return answer(args)
+}
+
+// wait sleeps d, or until the call's context is cancelled, in which case it
+// returns the cancellation results and true.
+func (m *Method[A, R]) wait(args A, d time.Duration) (R, bool) {
+	var zero R
+	var ctx context.Context
+	if m.ctxOf != nil {
+		ctx = m.ctxOf(args)
+	}
+	var done <-chan struct{}
+	if ctx != nil {
+		done = ctx.Done()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return zero, false
+	case <-done:
+		if m.onCancel != nil {
+			return m.onCancel(ctx.Err()), true
+		}
+		return zero, true
+	}
 }
 
 func (m *Method[A, R]) unexpectedLocked(vals []any, site string) string {
