@@ -207,6 +207,7 @@ func (c MockOrderRepoCalls) Save() []MockOrderRepoSaveArgs {
 // check them afterwards with Verify() and read them with Calls().
 type MockPaymentGateway struct {
 	charge *mock.Method[MockPaymentGatewayChargeArgs, mockPaymentGatewayChargeRets]
+	refund *mock.Method[MockPaymentGatewayRefundArgs, mockPaymentGatewayRefundRets]
 }
 
 // MockPaymentGatewayChargeArgs holds the arguments of one Charge call.
@@ -218,6 +219,15 @@ type mockPaymentGatewayChargeRets struct {
 	R0 error
 }
 
+// MockPaymentGatewayRefundArgs holds the arguments of one Refund call.
+type MockPaymentGatewayRefundArgs struct {
+	Payment Payment
+}
+
+type mockPaymentGatewayRefundRets struct {
+	R0 error
+}
+
 // NewMockPaymentGateway creates a MockPaymentGateway whose expectations are checked when t ends.
 func NewMockPaymentGateway(t testing.TB, opts ...mock.Option) *MockPaymentGateway {
 	t.Helper()
@@ -226,12 +236,20 @@ func NewMockPaymentGateway(t testing.TB, opts ...mock.Option) *MockPaymentGatewa
 	return &MockPaymentGateway{
 		charge: mock.NewMethod[MockPaymentGatewayChargeArgs, mockPaymentGatewayChargeRets](b, "Charge", []string{"payment"},
 			func(a MockPaymentGatewayChargeArgs) []any { return []any{a.Payment} }),
+		refund: mock.NewMethod[MockPaymentGatewayRefundArgs, mockPaymentGatewayRefundRets](b, "Refund", []string{"payment"},
+			func(a MockPaymentGatewayRefundArgs) []any { return []any{a.Payment} }),
 	}
 }
 
 func (m *MockPaymentGateway) Charge(payment Payment) error {
 	m.charge.T().Helper()
 	r := m.charge.Invoke(MockPaymentGatewayChargeArgs{Payment: payment})
+	return r.R0
+}
+
+func (m *MockPaymentGateway) Refund(payment Payment) error {
+	m.refund.T().Helper()
+	r := m.refund.Invoke(MockPaymentGatewayRefundArgs{Payment: payment})
 	return r.R0
 }
 
@@ -289,6 +307,54 @@ func (c *MockPaymentGatewayChargeCall) AnyTimes() *MockPaymentGatewayChargeCall 
 	return c
 }
 
+// Refund stubs calls to Refund with exactly these arguments.
+func (w MockPaymentGatewayWhen) Refund(payment Payment) *MockPaymentGatewayRefundCall {
+	return &MockPaymentGatewayRefundCall{w.m.refund.Expect(mock.Value(payment))}
+}
+
+// RefundMatching stubs calls to Refund whose arguments satisfy the matchers.
+func (w MockPaymentGatewayWhen) RefundMatching(payment mock.Matcher[Payment]) *MockPaymentGatewayRefundCall {
+	return &MockPaymentGatewayRefundCall{w.m.refund.Expect(mock.ArgOf(payment))}
+}
+
+// MockPaymentGatewayRefundCall configures a stub of Refund.
+type MockPaymentGatewayRefundCall struct {
+	c *mock.Call[MockPaymentGatewayRefundArgs, mockPaymentGatewayRefundRets]
+}
+
+// Return sets the results the stub answers with.
+func (c *MockPaymentGatewayRefundCall) Return(r0 error) *MockPaymentGatewayRefundCall {
+	c.c.Return(mockPaymentGatewayRefundRets{r0})
+	return c
+}
+
+// Do makes the stub answer by calling fn with the call's arguments.
+func (c *MockPaymentGatewayRefundCall) Do(fn func(payment Payment) error) *MockPaymentGatewayRefundCall {
+	c.c.Do(func(a MockPaymentGatewayRefundArgs) mockPaymentGatewayRefundRets {
+		r0 := fn(a.Payment)
+		return mockPaymentGatewayRefundRets{r0}
+	})
+	return c
+}
+
+// Times requires exactly n calls; later calls fall through to the next stub.
+func (c *MockPaymentGatewayRefundCall) Times(n int) *MockPaymentGatewayRefundCall {
+	c.c.Times(n)
+	return c
+}
+
+// Once requires exactly one call.
+func (c *MockPaymentGatewayRefundCall) Once() *MockPaymentGatewayRefundCall {
+	c.c.Once()
+	return c
+}
+
+// AnyTimes allows any number of calls, including none.
+func (c *MockPaymentGatewayRefundCall) AnyTimes() *MockPaymentGatewayRefundCall {
+	c.c.AnyTimes()
+	return c
+}
+
 // Verify checks calls already received: m.Verify().Method(args).Once().
 func (m *MockPaymentGateway) Verify() MockPaymentGatewayVerify { return MockPaymentGatewayVerify{m} }
 
@@ -305,6 +371,16 @@ func (v MockPaymentGatewayVerify) ChargeMatching(payment mock.Matcher[Payment]) 
 	return v.m.charge.Verify(mock.ArgOf(payment))
 }
 
+// Refund checks calls to Refund with exactly these arguments.
+func (v MockPaymentGatewayVerify) Refund(payment Payment) *mock.Verification {
+	return v.m.refund.Verify(mock.Value(payment))
+}
+
+// RefundMatching checks calls to Refund whose arguments satisfy the matchers.
+func (v MockPaymentGatewayVerify) RefundMatching(payment mock.Matcher[Payment]) *mock.Verification {
+	return v.m.refund.Verify(mock.ArgOf(payment))
+}
+
 // Calls returns the typed arguments of every call received.
 func (m *MockPaymentGateway) Calls() MockPaymentGatewayCalls { return MockPaymentGatewayCalls{m} }
 
@@ -314,4 +390,15 @@ type MockPaymentGatewayCalls struct{ m *MockPaymentGateway }
 // Charge returns the arguments of every Charge call, in order.
 func (c MockPaymentGatewayCalls) Charge() []MockPaymentGatewayChargeArgs {
 	return c.m.charge.Calls()
+}
+
+// Refund returns the arguments of every Refund call, in order.
+func (c MockPaymentGatewayCalls) Refund() []MockPaymentGatewayRefundArgs {
+	return c.m.refund.Calls()
+}
+
+// init registers the mocks for mock.Inject, mock.Setup and mock.Construct.
+func init() {
+	mock.Register[OrderRepo](NewMockOrderRepo)
+	mock.Register[PaymentGateway](NewMockPaymentGateway)
 }

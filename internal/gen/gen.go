@@ -164,6 +164,9 @@ type fileData struct {
 	Std     []importData // standard library imports
 	Imports []importData // all other imports
 	Mocks   []mockData
+	// Registered are the mocks registered for injection: generic mocks are
+	// left out, since only the user can choose their type arguments.
+	Registered []mockData
 }
 
 type importData struct {
@@ -222,6 +225,9 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 			return File{}, fmt.Errorf("%s.%s: %w", p.PkgPath, n, err)
 		}
 		data.Mocks = append(data.Mocks, m)
+		if m.TParams == "" {
+			data.Registered = append(data.Registered, m)
+		}
 	}
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {

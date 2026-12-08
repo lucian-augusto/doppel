@@ -13,6 +13,7 @@ type Status int
 const (
 	StatusPending Status = iota
 	StatusPaid
+	StatusRefunded
 )
 
 type Order struct {
@@ -31,6 +32,8 @@ var (
 	ErrTransient = errors.New("transient payment failure")
 	// ErrAlreadyPaid is returned when checking out an order twice.
 	ErrAlreadyPaid = errors.New("order already paid")
+	// ErrNotPaid is returned when refunding an order that was not paid.
+	ErrNotPaid = errors.New("order not paid")
 )
 
 //doppel:mock
@@ -42,6 +45,7 @@ type OrderRepo interface {
 //doppel:mock
 type PaymentGateway interface {
 	Charge(payment Payment) error
+	Refund(payment Payment) error
 }
 
 const maxChargeAttempts = 3

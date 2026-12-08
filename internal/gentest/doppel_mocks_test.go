@@ -1286,3 +1286,12 @@ func (c MockClockCalls) Type() []MockClockTypeArgs {
 func (c MockClockCalls) now() []MockClockNowArgs {
 	return c.m.now_.Calls()
 }
+
+// init registers the mocks for mock.Inject, mock.Setup and mock.Construct.
+func init() {
+	mock.Register[Logger](NewMockLogger)
+	mock.Register[Stream](NewMockStream)
+	mock.Register[Weird](NewMockWeird)
+	mock.Register[Scheduler](NewMockScheduler)
+	mock.Register[clock](NewMockClock)
+}

@@ -6,8 +6,8 @@ doppel brings the conciseness of Mockito and JUnit to Go testing without giving 
 type safety: mocks are generated as thin typed wrappers around a single generic core,
 so wrong argument or return types are compile errors, not runtime surprises.
 
-> Status: early development. The mock core and generator work; injection and
-> the clock package are next. The API may change.
+> Status: early development. Mocks, the generator and injection work; the
+> clock package is next. The API may change.
 
 ## Generating mocks
 
@@ -67,6 +67,34 @@ checkout.go:52: doppel: unexpected call to MockOrderRepo.Find("o-2")
             arg 0 (orderID): want "o-1", got "o-2"
 ```
 
+## Injecting mocks
+
+Generated mocks register themselves, so doppel can wire them for you, like
+Mockito's `@Mock` and `@InjectMocks`. Unexported fields work too.
+
+```go
+// Setup: declare the mocks and the subject; doppel creates and wires them.
+type fixture struct {
+	Repo *MockOrderRepo
+	Pay  *MockPaymentGateway
+	Svc  *Refunds // its repo and pay fields receive the mocks above
+}
+
+f := mock.Setup[fixture](t, mock.Use(logger)) // Use supplies real dependencies
+f.Repo.When().Find("o-1").Return(order, nil)
+
+// Construct: call your constructor with a mock for each interface parameter.
+svc, mocks := mock.Construct[*Refunds](t, NewRefunds, mock.Use(logger))
+repo := mock.Get[*MockOrderRepo](t, mocks)
+
+// Inject: fill every interface field of a struct.
+svc := mock.Inject[Checkout](t)
+repo := mock.Get[*MockOrderRepo](t, svc.Repo)
+```
+
+Generic mocks need an explicit instantiation:
+`mock.Register[Store[string, int]](NewMockStore[string, int])`.
+
 ## Features
 
 - **Strict by default**: unexpected calls and unused stubs fail the test.
@@ -84,7 +112,7 @@ checkout.go:52: doppel: unexpected call to MockOrderRepo.Find("o-2")
 
 1. ~~Generic mock core~~
 2. ~~`doppel gen`: mock generator~~
-3. Injection: `mock.Inject[T]`, `mock.Setup[Fixture]`, `mock.Construct`
+3. ~~Injection: `mock.Inject[T]`, `mock.Setup[Fixture]`, `mock.Construct`~~
 4. `clock`: freeze and advance time on top of `testing/synctest`, time-aware stubs
 5. v0.1 release
 

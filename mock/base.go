@@ -18,6 +18,7 @@ type Option func(*config)
 
 type config struct {
 	lenient bool
+	uses    []any // values supplied with Use, for injection
 }
 
 // Lenient makes a mock behave like a Mockito mock: unexpected calls return
