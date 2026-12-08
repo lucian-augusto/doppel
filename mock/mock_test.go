@@ -1,8 +1,10 @@
 package mock
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +28,29 @@ func (f *fakeT) Errorf(format string, args ...any) {
 }
 
 func (f *fakeT) Cleanup(fn func()) { f.cleanups = append(f.cleanups, fn) }
+
+// Fatalf records the failure and stops the calling goroutine, like the real
+// one; run code that may call it with runFake.
+func (f *fakeT) Fatalf(format string, args ...any) {
+	f.Errorf(format, args...)
+	runtime.Goexit()
+}
+
+func (f *fakeT) Context() context.Context { return context.Background() }
+
+// runFake runs fn with a fresh fakeT on its own goroutine, so Fatalf can
+// stop it, then runs the cleanups.
+func runFake(fn func(ft *fakeT)) *fakeT {
+	ft := &fakeT{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn(ft)
+	}()
+	<-done
+	ft.finish()
+	return ft
+}
 
 // finish runs cleanups, as the end of a test would.
 func (f *fakeT) finish() {
