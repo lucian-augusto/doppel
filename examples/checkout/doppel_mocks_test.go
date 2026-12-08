@@ -315,3 +315,9 @@ type MockPaymentGatewayCalls struct{ m *MockPaymentGateway }
 func (c MockPaymentGatewayCalls) Charge() []MockPaymentGatewayChargeArgs {
 	return c.m.charge.Calls()
 }
+
+// init registers the mocks for mock.Inject, mock.Setup and mock.Construct.
+func init() {
+	mock.Register[OrderRepo](NewMockOrderRepo)
+	mock.Register[PaymentGateway](NewMockPaymentGateway)
+}

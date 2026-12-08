@@ -14,7 +14,15 @@ import (
 	{{if .Alias}}{{.Alias}} {{end}}"{{.Path}}"
 {{- end}}
 )
-{{range .Mocks}}{{template "mock" .}}{{end}}`))
+{{range .Mocks}}{{template "mock" .}}{{end}}
+{{- if .Registered}}
+// init registers the mocks for mock.Inject, mock.Setup and mock.Construct.
+func init() {
+{{- range .Registered}}
+	mock.Register[{{.Iface}}](New{{.Name}})
+{{- end}}
+}
+{{end}}`))
 
 func init() {
 	template.Must(fileTemplate.New("mock").Parse(`{{$mock := .}}
