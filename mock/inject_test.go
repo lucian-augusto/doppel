@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -153,6 +155,56 @@ func TestSetupCreatesMissingMocksAndSkipsUnrelatedStructs(t *testing.T) {
 	}
 	if f.Other != nil {
 		t.Error("Other was created although nothing could be injected")
+	}
+}
+
+type ctorResult struct {
+	g    Greeter
+	ctx  context.Context
+	size int
+	opts []string
+}
+
+func newCtorResult(g Greeter, ctx context.Context, size int, opts ...string) (*ctorResult, error) {
+	if size < 0 {
+		return nil, errors.New("negative size")
+	}
+	return &ctorResult{g, ctx, size, opts}, nil
+}
+
+func TestConstruct(t *testing.T) {
+	var r *ctorResult
+	var g *greeter
+	ft := runFake(func(ft *fakeT) {
+		var ms *Mocks
+		r, ms = Construct[*ctorResult](ft, newCtorResult, Use(3))
+		g = Get[*greeter](ft, ms)
+	})
+	wantNoErrors(t, ft)
+	if r.g != Greeter(g) || r.ctx == nil || r.size != 3 || r.opts != nil {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestConstructErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(ft *fakeT)
+		want string
+	}{
+		{"not a function", func(ft *fakeT) { Construct[*ctorResult](ft, 42) }, "ctor is int, not a function"},
+		{"wrong result", func(ft *fakeT) { Construct[string](ft, newCtorResult, Use(1)) }, "want a function returning string or (string, error)"},
+		{"missing parameter", func(ft *fakeT) { Construct[*ctorResult](ft, newCtorResult) }, "cannot provide parameter 3 (int) of mock.newCtorResult"},
+		{"constructor error", func(ft *fakeT) { Construct[*ctorResult](ft, newCtorResult, Use(-1)) }, "mock.newCtorResult returned error: negative size"},
+		{"Get without mock", func(ft *fakeT) {
+			_, ms := Construct[*ctorResult](ft, newCtorResult, Use(1), Use(Greeter(realGreeter{})))
+			Get[*greeter](ft, ms)
+		}, "Get[*mock.greeter]: no mock of that type was created"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wantError(t, runFake(tt.run), tt.want)
+		})
 	}
 }
 

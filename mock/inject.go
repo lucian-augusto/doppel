@@ -1,8 +1,10 @@
 package mock
 
 import (
+	"context"
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -98,15 +100,43 @@ func (c config) useFor(t reflect.Type) (reflect.Value, bool) {
 	return reflect.Value{}, false
 }
 
-// Get returns the mock of type M held in from, typically a field a mock was
-// injected into. It fails the test if from does not hold an M.
+// Mocks holds the mocks Construct created. Retrieve one with Get.
+type Mocks struct {
+	list []any
+}
+
+// Get returns a mock of type M. from is either a field or value holding the
+// mock (svc.Repo) or the *Mocks returned by Construct. It fails the test
+// if no single mock of type M is found.
 //
 //	repo := mock.Get[*MockOrderRepo](t, svc.Repo)
 func Get[M any](t testing.TB, from any) M {
 	t.Helper()
+	var zero M
+	mt := reflect.TypeFor[M]()
+	if ms, ok := from.(*Mocks); ok {
+		var found []M
+		var have []string
+		for _, m := range ms.list {
+			if v, ok := m.(M); ok {
+				found = append(found, v)
+			}
+			have = append(have, reflect.TypeOf(m).String())
+		}
+		switch len(found) {
+		case 1:
+			return found[0]
+		case 0:
+			t.Fatalf("doppel: Get[%s]: no mock of that type was created (created: %s)", mt, strings.Join(have, ", "))
+		default:
+			t.Fatalf("doppel: Get[%s]: %d mocks of that type were created; use mock.Setup to name them", mt, len(found))
+		}
+		return zero
+	}
 	v, ok := from.(M)
 	if !ok {
-		t.Fatalf("doppel: Get[%s]: got %T, not a %s (was a mock injected there?)", reflect.TypeFor[M](), from, reflect.TypeFor[M]())
+		t.Fatalf("doppel: Get[%s]: got %T, not a %s (was a mock injected there?)", mt, from, mt)
+		return zero
 	}
 	return v
 }
@@ -266,4 +296,83 @@ func Setup[F any](t testing.TB, opts ...Option) *F {
 		}
 	}
 	return f.Interface().(*F)
+}
+
+var contextType = reflect.TypeFor[context.Context]()
+
+// Construct calls ctor, a constructor function, providing every parameter:
+// a matching Use value, t.Context() for a context.Context, or a new mock
+// for a registered interface. Variadic parameters (such as functional
+// options) are left empty. ctor must return T, or (T, error); an error
+// fails the test.
+//
+//	svc, mocks := mock.Construct[*Refunds](t, NewRefunds, mock.Use(logger))
+//	repo := mock.Get[*MockOrderRepo](t, mocks)
+func Construct[T any](t testing.TB, ctor any, opts ...Option) (T, *Mocks) {
+	t.Helper()
+	var result T
+	ms := &Mocks{}
+	cv := reflect.ValueOf(ctor)
+	if cv.Kind() != reflect.Func || cv.IsNil() {
+		t.Fatalf("doppel: Construct: ctor is %T, not a function", ctor)
+		return result, ms
+	}
+	ct := cv.Type()
+	name := funcName(cv)
+	want := reflect.TypeFor[T]()
+	errorType := reflect.TypeFor[error]()
+	if ct.NumOut() == 0 || ct.NumOut() > 2 || !ct.Out(0).AssignableTo(want) ||
+		(ct.NumOut() == 2 && ct.Out(1) != errorType) {
+		t.Fatalf("doppel: Construct[%s]: %s has type %s; want a function returning %s or (%s, error)", want, name, ct, want, want)
+		return result, ms
+	}
+
+	cfg := applyOptions(opts)
+	n := ct.NumIn()
+	if ct.IsVariadic() {
+		n--
+	}
+	args := make([]reflect.Value, n)
+	for i := range n {
+		pt := ct.In(i)
+		if u, ok := cfg.useFor(pt); ok {
+			args[i] = u
+		} else if pt == contextType {
+			args[i] = reflect.ValueOf(t.Context())
+		} else if r := lookupIface(pt); r != nil {
+			m := r.new(t, opts...)
+			ms.list = append(ms.list, m)
+			args[i] = reflect.ValueOf(m)
+		} else {
+			t.Fatalf("doppel: Construct[%s]: cannot provide parameter %d (%s) of %s: pass mock.Use(value) or generate a mock for it",
+				want, i+1, pt, name)
+			return result, ms
+		}
+	}
+
+	var outs []reflect.Value
+	if ct.IsVariadic() {
+		// Pass a nil slice, exactly like a plain call with no variadic args.
+		outs = cv.CallSlice(append(args, reflect.Zero(ct.In(n))))
+	} else {
+		outs = cv.Call(args)
+	}
+	if len(outs) == 2 && !outs[1].IsNil() {
+		t.Fatalf("doppel: Construct[%s]: %s returned error: %v", want, name, outs[1].Interface())
+		return result, ms
+	}
+	reflect.ValueOf(&result).Elem().Set(outs[0])
+	return result, ms
+}
+
+func funcName(v reflect.Value) string {
+	fn := runtime.FuncForPC(v.Pointer())
+	if fn == nil {
+		return v.Type().String()
+	}
+	name := fn.Name()
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
 }
