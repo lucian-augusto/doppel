@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	dclock "github.com/lucian-augusto/doppel/clock"
 	othermock "github.com/lucian-augusto/doppel/internal/gentest/other"
 	"github.com/lucian-augusto/doppel/mock"
 )
@@ -142,4 +143,22 @@ func TestInjectGenericMock(t *testing.T) {
 	if v, ok := c.store.Get("a"); v != 1 || !ok {
 		t.Errorf("Get = %d, %v", v, ok)
 	}
+}
+
+func TestGeneratedDelayHonoursContext(t *testing.T) {
+	dclock.Test(t, func(t *testing.T) {
+		s := NewMockStream(t)
+		s.When().ReadMatching(mock.Any[context.Context](), mock.Any[[]byte]()).Return(5, nil).Delay(time.Minute)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		n, err := s.Read(ctx, nil)
+		if n != 0 || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Read = %d, %v; want 0, DeadlineExceeded", n, err)
+		}
+		if elapsed := time.Since(start); elapsed != 10*time.Second {
+			t.Errorf("returned after %s, want 10s", elapsed)
+		}
+	})
 }

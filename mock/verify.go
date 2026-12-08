@@ -14,10 +14,17 @@ type Verification struct {
 	desc   string
 	site   string
 	seqs   []uint64
-	actual []string
+	actual []received // every call the method had received, for failure messages
 
 	mu   sync.Mutex
 	done bool
+}
+
+// received is a call kept for a failure message, formatted only if needed.
+type received struct {
+	name string
+	vals []any
+	site string
 }
 
 // Times fails the test unless exactly n matching calls were received.
@@ -82,7 +89,11 @@ func (v *Verification) describeActual() string {
 	if len(v.actual) == 0 {
 		return "\n    the method received no calls"
 	}
-	return "\n    calls received:\n        " + strings.Join(v.actual, "\n        ")
+	lines := make([]string, len(v.actual))
+	for i, r := range v.actual {
+		lines[i] = describeCall(r.name, r.vals) + " from " + r.site
+	}
+	return "\n    calls received:\n        " + strings.Join(lines, "\n        ")
 }
 
 // InOrder fails the test unless the verified calls happened in the given

@@ -6,8 +6,7 @@ doppel brings the conciseness of Mockito and JUnit to Go testing without giving 
 type safety: mocks are generated as thin typed wrappers around a single generic core,
 so wrong argument or return types are compile errors, not runtime surprises.
 
-> Status: early development. Mocks, the generator and injection work; the
-> clock package is next. The API may change.
+> Status: early development, heading for v0.1. The API may change.
 
 ## Generating mocks
 
@@ -95,6 +94,40 @@ repo := mock.Get[*MockOrderRepo](t, svc.Repo)
 Generic mocks need an explicit instantiation:
 `mock.Register[Store[string, int]](NewMockStore[string, int])`.
 
+## Controlling time
+
+Inside `clock.Test` (built on `testing/synctest`) the time package itself is fake:
+`time.Now`, `time.Sleep`, timers, tickers and context deadlines all use a clock that
+jumps straight to the next event. Production code needs no changes, tests that "wait"
+for hours finish instantly, and durations are exact.
+
+```go
+func TestRetry_BacksOffExponentially(t *testing.T) {
+	clock.Test(t, func(t *testing.T) {
+		f := NewMockFetcher(t)
+		f.When().FetchMatching(anyCtx, mock.Eq("/data")).Return(nil, ErrTemporary).Times(3)
+		f.When().FetchMatching(anyCtx, mock.Eq("/data")).Return([]byte("ok"), nil).Once()
+
+		start := time.Now()
+		Retry(t.Context(), f, "/data", 5) // sleeps 1s, 2s, 4s between tries
+		if elapsed := time.Since(start); elapsed != 7*time.Second {
+			t.Errorf("took %s", elapsed) // exact, and the test runs in microseconds
+		}
+	})
+}
+```
+
+- `clock.Set(t, date)` jumps to a date (the bubble starts at 2000-01-01 UTC) and
+  `clock.Advance(t, d)` moves forward, firing timers on the way.
+- `.Delay(d)` makes a stub slow. When the method's first parameter is a
+  `context.Context`, the delay ends early with the context's error, like a
+  well-behaved implementation, so timeouts are easy to test.
+- For code that can't run inside a bubble (real network I/O, other processes),
+  inject a `clock.Clock`: `clock.Real()` in production, `clock.NewFake(t, start)`
+  in tests, with `Advance`, `Set` and `BlockUntil`.
+
+See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an expiring cache.
+
 ## Features
 
 - **Strict by default**: unexpected calls and unused stubs fail the test.
@@ -113,7 +146,7 @@ Generic mocks need an explicit instantiation:
 1. ~~Generic mock core~~
 2. ~~`doppel gen`: mock generator~~
 3. ~~Injection: `mock.Inject[T]`, `mock.Setup[Fixture]`, `mock.Construct`~~
-4. `clock`: freeze and advance time on top of `testing/synctest`, time-aware stubs
+4. ~~`clock`: freeze and advance time on top of `testing/synctest`, time-aware stubs~~
 5. v0.1 release
 
 Requires Go 1.26 or newer. See [`examples/checkout`](examples/checkout) for a full example.
