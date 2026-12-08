@@ -11,7 +11,7 @@ import (
 // TestCheckedInMocksAreUpToDate fails when a generated file in the repo no
 // longer matches what the generator produces. Fix it with `go generate ./...`.
 func TestCheckedInMocksAreUpToDate(t *testing.T) {
-	for _, dir := range []string{"../gentest", "../../examples/checkout"} {
+	for _, dir := range []string{"../gentest", "../../examples/checkout", "../../examples/backoff"} {
 		t.Run(dir, func(t *testing.T) {
 			files, err := Generate(Config{Dir: dir})
 			if err != nil {
