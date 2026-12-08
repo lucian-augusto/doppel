@@ -155,3 +155,90 @@ func TestFakeFailures(t *testing.T) {
 		f.BlockUntil(2)
 	}), "clock.Fake.BlockUntil(2): only 1 pending")
 }
+
+func TestFakeTicker(t *testing.T) {
+	f := NewFake(t, start)
+	tk := f.NewTicker(time.Second)
+
+	f.Advance(time.Second)
+	if got := recv(t, tk.C()); !got.Equal(start.Add(time.Second)) {
+		t.Errorf("first tick %s", got)
+	}
+
+	// Three periods pass with nobody receiving: one tick is kept, the rest
+	// are dropped, and the schedule stays on the 1s grid.
+	f.Advance(3 * time.Second)
+	if got := recv(t, tk.C()); !got.Equal(start.Add(2 * time.Second)) {
+		t.Errorf("kept tick %s, want the first missed one (2s)", got)
+	}
+	wantEmpty(t, tk.C())
+	f.Advance(time.Second)
+	if got := recv(t, tk.C()); !got.Equal(start.Add(5 * time.Second)) {
+		t.Errorf("next tick %s, want 5s", got)
+	}
+
+	tk.Reset(time.Minute)
+	f.Advance(59 * time.Second)
+	wantEmpty(t, tk.C())
+	f.Advance(time.Second)
+	recv(t, tk.C())
+
+	tk.Stop()
+	f.Advance(time.Hour)
+	wantEmpty(t, tk.C())
+	if f.Pending() != 0 {
+		t.Errorf("Pending = %d after Stop", f.Pending())
+	}
+}
+
+func TestFakeTickerPanicsOnNonPositiveInterval(t *testing.T) {
+	for name, fn := range map[string]func(){
+		"NewTicker": func() { NewFake(t, start).NewTicker(0) },
+		"Reset":     func() { NewFake(t, start).NewTicker(time.Second).Reset(-1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("no panic")
+				}
+			}()
+			fn()
+		})
+	}
+}
+
+// pollEvery is code written against Clock: it calls fn on every tick
+// until stop is closed.
+func pollEvery(c Clock, d time.Duration, fn func(time.Time), stop <-chan struct{}) {
+	tk := c.NewTicker(d)
+	defer tk.Stop()
+	for {
+		select {
+		case now := <-tk.C():
+			fn(now)
+		case <-stop:
+			return
+		}
+	}
+}
+
+func TestFakeDrivesCodeWrittenAgainstClock(t *testing.T) {
+	f := NewFake(t, start)
+	polled := make(chan time.Time)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pollEvery(f, time.Minute, func(now time.Time) { polled <- now }, stop)
+	}()
+
+	f.BlockUntil(1) // the ticker exists
+	for i := 1; i <= 3; i++ {
+		f.Advance(time.Minute)
+		if got := <-polled; !got.Equal(start.Add(time.Duration(i) * time.Minute)) {
+			t.Errorf("poll %d at %s", i, got)
+		}
+	}
+	close(stop)
+	<-done
+}

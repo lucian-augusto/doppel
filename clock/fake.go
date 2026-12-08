@@ -66,6 +66,19 @@ func (f *Fake) AfterFunc(d time.Duration, fn func()) Timer {
 	return ft
 }
 
+// NewTicker returns a Ticker that ticks every d once the clock is advanced.
+// Like a real ticker, it drops ticks nobody is ready to receive.
+func (f *Fake) NewTicker(d time.Duration) Ticker {
+	if d <= 0 {
+		panic("clock: non-positive interval for Fake.NewTicker")
+	}
+	ft := &fakeTimer{f: f, ch: make(chan time.Time, 1), period: d}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.scheduleLocked(ft, d)
+	return fakeTicker{ft}
+}
+
 // Advance moves the clock forward by d, firing every timer due on the way
 // in order. Each timer's channel receives the time it was due.
 func (f *Fake) Advance(d time.Duration) {
@@ -182,7 +195,9 @@ func (f *Fake) removeLocked(ft *fakeTimer) bool {
 	return was
 }
 
-// fakeTimer implements Timer (and, with a period, Ticker).
+var _ Clock = (*Fake)(nil)
+
+// fakeTimer implements Timer; with a period, it backs a fakeTicker.
 type fakeTimer struct {
 	f      *Fake
 	when   time.Time
@@ -218,4 +233,22 @@ func (ft *fakeTimer) drainLocked() {
 	case <-ft.ch:
 	default:
 	}
+}
+
+type fakeTicker struct{ ft *fakeTimer }
+
+func (t fakeTicker) C() <-chan time.Time { return t.ft.ch }
+func (t fakeTicker) Stop()               { t.ft.Stop() }
+
+func (t fakeTicker) Reset(d time.Duration) {
+	if d <= 0 {
+		panic("clock: non-positive interval for Ticker.Reset")
+	}
+	f := t.ft.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t.ft.drainLocked()
+	f.removeLocked(t.ft)
+	t.ft.period = d
+	f.scheduleLocked(t.ft, d)
 }
