@@ -93,6 +93,69 @@ func TestGet(t *testing.T) {
 	wantError(t, ft, "Get[*mock.greeter]: got mock.realGreeter, not a *mock.greeter")
 }
 
+type handler struct{ g Greeter }
+
+type fixture struct {
+	G     *greeter
+	Svc   *handler
+	Value handler // a non-pointer subject
+	Label string
+}
+
+func TestSetupWiresFixtureMocksIntoSubjects(t *testing.T) {
+	var f *fixture
+	ft := runFake(func(ft *fakeT) {
+		f = Setup[fixture](ft, Use("label"))
+	})
+	wantNoErrors(t, ft)
+	if f.G == nil || f.Svc == nil {
+		t.Fatalf("fixture = %+v", f)
+	}
+	if f.Svc.g != Greeter(f.G) || f.Value.g != Greeter(f.G) {
+		t.Error("subjects did not receive the fixture's mock")
+	}
+	if f.Label != "label" {
+		t.Errorf("Label = %q", f.Label)
+	}
+}
+
+func TestSetupResolvesAmbiguityByName(t *testing.T) {
+	type twoMocks struct {
+		Other *greeter
+		G     *greeter
+		Svc   *handler
+	}
+	var f *twoMocks
+	ft := runFake(func(ft *fakeT) { f = Setup[twoMocks](ft) })
+	wantNoErrors(t, ft)
+	if f.Svc.g != Greeter(f.G) {
+		t.Error("want the mock whose name matches the field (G)")
+	}
+
+	type ambiguous struct {
+		A, B *greeter
+		Svc  *handler
+	}
+	ft = runFake(func(ft *fakeT) { Setup[ambiguous](ft) })
+	wantError(t, ft, "field mock.handler.g (mock.Greeter) matches several fixture mocks (A, B): name one of them g")
+}
+
+func TestSetupCreatesMissingMocksAndSkipsUnrelatedStructs(t *testing.T) {
+	type onlySubject struct {
+		Svc   *handler
+		Other *struct{ S Store } // nothing to inject: left nil
+	}
+	var f *onlySubject
+	ft := runFake(func(ft *fakeT) { f = Setup[onlySubject](ft) })
+	wantNoErrors(t, ft)
+	if _, ok := f.Svc.g.(*greeter); !ok {
+		t.Errorf("Svc.g = %T, want a new mock", f.Svc.g)
+	}
+	if f.Other != nil {
+		t.Error("Other was created although nothing could be injected")
+	}
+}
+
 func TestRegisterPanics(t *testing.T) {
 	tests := []struct {
 		name string

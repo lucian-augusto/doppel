@@ -3,6 +3,7 @@ package mock
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"unsafe"
@@ -51,6 +52,12 @@ func lookupIface(t reflect.Type) *registration {
 	registry.RLock()
 	defer registry.RUnlock()
 	return registry.byIface[t]
+}
+
+func lookupMock(t reflect.Type) *registration {
+	registry.RLock()
+	defer registry.RUnlock()
+	return registry.byMock[t]
 }
 
 // Use supplies a real value to Inject, Setup and Construct: it fills any
@@ -119,15 +126,21 @@ func Inject[T any](t testing.TB, opts ...Option) *T {
 	}
 	cfg := applyOptions(opts)
 	v := reflect.New(typ)
-	if n := fillStruct(t, v.Elem(), cfg, opts); n == 0 {
+	if n := fillStruct(t, v.Elem(), cfg, opts, nil); n == 0 {
 		t.Fatalf("doppel: Inject[%s]: no field could be filled: no registered mock or Use value matches any field type", typ)
 	}
 	return v.Interface().(*T)
 }
 
+// fixtureMock is a mock created for a field of a Setup fixture.
+type fixtureMock struct {
+	name string
+	v    reflect.Value
+}
+
 // fillStruct fills the zero-valued fields of sv and returns how many it set.
-// Use values are preferred to new mocks.
-func fillStruct(t testing.TB, sv reflect.Value, cfg config, opts []Option) int {
+// Fixture mocks are preferred, then Use values, then new mocks.
+func fillStruct(t testing.TB, sv reflect.Value, cfg config, opts []Option, fixture []fixtureMock) int {
 	t.Helper()
 	st := sv.Type()
 	n := 0
@@ -137,12 +150,41 @@ func fillStruct(t testing.TB, sv reflect.Value, cfg config, opts []Option) int {
 		if !fv.IsZero() {
 			continue
 		}
-		if u, ok := cfg.useFor(sf.Type); ok {
-			fv.Set(u)
-		} else if r := lookupIface(sf.Type); r != nil {
-			fv.Set(reflect.ValueOf(r.new(t, opts...)))
-		} else {
-			continue
+		var candidates []fixtureMock
+		for _, m := range fixture {
+			if m.v.Type().AssignableTo(sf.Type) && (sf.Type.Kind() != reflect.Interface || sf.Type.NumMethod() > 0) {
+				candidates = append(candidates, m)
+			}
+		}
+		if len(candidates) > 1 {
+			var named []fixtureMock
+			for _, c := range candidates {
+				if strings.EqualFold(c.name, sf.Name) {
+					named = append(named, c)
+				}
+			}
+			if len(named) != 1 {
+				var names []string
+				for _, c := range candidates {
+					names = append(names, c.name)
+				}
+				t.Fatalf("doppel: field %s.%s (%s) matches several fixture mocks (%s): name one of them %s",
+					st, sf.Name, sf.Type, strings.Join(names, ", "), sf.Name)
+				return n
+			}
+			candidates = named
+		}
+		switch {
+		case len(candidates) == 1:
+			fv.Set(candidates[0].v)
+		default:
+			if u, ok := cfg.useFor(sf.Type); ok {
+				fv.Set(u)
+			} else if r := lookupIface(sf.Type); r != nil {
+				fv.Set(reflect.ValueOf(r.new(t, opts...)))
+			} else {
+				continue
+			}
 		}
 		n++
 	}
@@ -155,4 +197,73 @@ func settable(f reflect.Value) reflect.Value {
 		return f
 	}
 	return reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
+}
+
+// Setup creates a test fixture, in the spirit of Mockito's @Mock and
+// @InjectMocks:
+//
+//	type fixture struct {
+//		Repo *MockOrderRepo
+//		Pay  *MockPaymentGateway
+//		Svc  *Checkout
+//	}
+//	f := mock.Setup[fixture](t)
+//
+// The fixture's fields are filled in three steps:
+//
+//   - every field whose type is a generated mock gets a new mock;
+//   - every other field gets a matching Use value, if there is one;
+//   - every remaining struct or pointer-to-struct field is a subject: it is
+//     created and its fields are filled with the fixture's mocks (matched by
+//     type, then by field name), Use values, or new mocks. A subject into
+//     which nothing could be injected is left untouched.
+func Setup[F any](t testing.TB, opts ...Option) *F {
+	t.Helper()
+	typ := reflect.TypeFor[F]()
+	if typ.Kind() != reflect.Struct {
+		t.Fatalf("doppel: Setup[%s]: not a struct type", typ)
+		return nil
+	}
+	cfg := applyOptions(opts)
+	f := reflect.New(typ)
+	fv := f.Elem()
+
+	var mocks []fixtureMock
+	for i := range typ.NumField() {
+		sf := typ.Field(i)
+		if r := lookupMock(sf.Type); r != nil {
+			m := reflect.ValueOf(r.new(t, opts...))
+			settable(fv.Field(i)).Set(m)
+			mocks = append(mocks, fixtureMock{name: sf.Name, v: m})
+		}
+	}
+	for i := range typ.NumField() {
+		sf := typ.Field(i)
+		field := settable(fv.Field(i))
+		if !field.IsZero() {
+			continue
+		}
+		if u, ok := cfg.useFor(sf.Type); ok {
+			field.Set(u)
+			continue
+		}
+		st := sf.Type
+		isPtr := st.Kind() == reflect.Pointer
+		if isPtr {
+			st = st.Elem()
+		}
+		if st.Kind() != reflect.Struct {
+			continue
+		}
+		subject := reflect.New(st)
+		if fillStruct(t, subject.Elem(), cfg, opts, mocks) == 0 {
+			continue
+		}
+		if isPtr {
+			field.Set(subject)
+		} else {
+			field.Set(subject.Elem())
+		}
+	}
+	return f.Interface().(*F)
 }
