@@ -1,10 +1,14 @@
 package checkout
 
 import (
+	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/lucian-augusto/doppel/mock"
 )
+
+var discard = slog.New(slog.DiscardHandler)
 
 // Inject: every interface field of the struct gets a mock.
 func TestInject_Checkout(t *testing.T) {
@@ -19,4 +23,51 @@ func TestInject_Checkout(t *testing.T) {
 	if err := svc.Run("o-1"); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
+}
+
+// Setup: the @Mock + @InjectMocks equivalent. The fixture's mocks are wired
+// into Svc's unexported fields; mock.Use provides the real logger.
+type refundFixture struct {
+	Repo *MockOrderRepo
+	Pay  *MockPaymentGateway
+	Svc  *Refunds
+}
+
+func TestSetup_RefundsPaidOrder(t *testing.T) {
+	f := mock.Setup[refundFixture](t, mock.Use(discard))
+
+	f.Repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100, Status: StatusPaid}, nil)
+	f.Pay.When().Refund(Payment{OrderID: "o-1", Amount: 100}).Return(nil)
+	f.Repo.When().Save(Order{ID: "o-1", Total: 100, Status: StatusRefunded}).Return(nil).Once()
+
+	if err := f.Svc.Refund("o-1"); err != nil {
+		t.Fatalf("Refund: %v", err)
+	}
+}
+
+func TestSetup_UnpaidOrderIsNotRefunded(t *testing.T) {
+	f := mock.Setup[refundFixture](t, mock.Use(discard))
+
+	f.Repo.When().Find("o-1").Return(Order{ID: "o-1", Status: StatusPending}, nil)
+	// Pay.Refund and Repo.Save aren't stubbed: the strict mocks fail the test if they're called.
+
+	if err := f.Svc.Refund("o-1"); !errors.Is(err, ErrNotPaid) {
+		t.Fatalf("Refund error = %v, want ErrNotPaid", err)
+	}
+}
+
+// Construct: the real constructor runs, with its validation, receiving a
+// mock for each interface parameter and the Use value for the logger.
+func TestConstruct_Refunds(t *testing.T) {
+	svc, mocks := mock.Construct[*Refunds](t, NewRefunds, mock.Use(discard))
+	repo := mock.Get[*MockOrderRepo](t, mocks)
+	pay := mock.Get[*MockPaymentGateway](t, mocks)
+
+	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100, Status: StatusPaid}, nil)
+	pay.When().RefundMatching(mock.Any[Payment]()).Return(errors.New("gateway down"))
+
+	if err := svc.Refund("o-1"); err == nil {
+		t.Fatal("Refund succeeded, want the gateway error")
+	}
+	repo.Verify().SaveMatching(mock.Any[Order]()).Never()
 }
