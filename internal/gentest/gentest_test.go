@@ -130,3 +130,16 @@ func TestUnexportedInterface(t *testing.T) {
 		t.Error("unexpected answers")
 	}
 }
+
+// Generic mocks aren't registered automatically; register an instantiation.
+func init() { mock.Register[Store[string, int]](NewMockStore[string, int]) }
+
+func TestInjectGenericMock(t *testing.T) {
+	type cache struct{ store Store[string, int] }
+	c := mock.Inject[cache](t)
+	s := mock.Get[*MockStore[string, int]](t, c.store)
+	s.When().Get("a").Return(1, true)
+	if v, ok := c.store.Get("a"); v != 1 || !ok {
+		t.Errorf("Get = %d, %v", v, ok)
+	}
+}
