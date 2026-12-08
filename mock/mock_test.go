@@ -420,3 +420,32 @@ func TestConcurrentCalls(t *testing.T) {
 		t.Fatalf("captured %d, calls %d", names.Len(), len(g.greet.Calls()))
 	}
 }
+
+func TestFormatValueDoesNotFollowPointers(t *testing.T) {
+	type order struct{ ID string }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var nilOrder *order
+
+	for _, tt := range []struct {
+		in   any
+		want string
+	}{
+		{ctx, "context.Context"},
+		{context.Background(), "context.Context"},
+		{order{"o-1"}, `mock.order{ID:"o-1"}`},
+		{nilOrder, "(*mock.order)(nil)"},
+		{errors.New("x"), `error("x")`},
+		{"s", `"s"`},
+		{nil, "nil"},
+		{42, "42"},
+	} {
+		if got := formatValue(tt.in); got != tt.want {
+			t.Errorf("formatValue(%T) = %s, want %s", tt.in, got, tt.want)
+		}
+	}
+	p := &order{"o-1"}
+	if got, want := formatValue(p), fmt.Sprintf("(*mock.order)(%p)", p); got != want {
+		t.Errorf("formatValue(pointer) = %s, want %s", got, want)
+	}
+}

@@ -303,7 +303,7 @@ func (m *Method[A, R]) Verify(args ...ArgMatcher) *Verification {
 		if matchAll(args, inv.vals) {
 			v.seqs = append(v.seqs, inv.seq)
 		}
-		v.actual = append(v.actual, describeCall(m.name, inv.vals)+" from "+inv.site)
+		v.actual = append(v.actual, received{name: m.name, vals: inv.vals, site: inv.site})
 	}
 	m.mu.Unlock()
 	m.base.addVerification(v)

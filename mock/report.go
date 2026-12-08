@@ -1,8 +1,10 @@
 package mock
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -18,14 +20,25 @@ func callerSite(skip int) string {
 	return fmt.Sprintf("%s:%d", filepath.Base(file), line)
 }
 
+// formatValue describes an argument for failure messages. It never follows
+// a top-level pointer: the value behind it may be in use by another
+// goroutine (a context being cancelled, say), and reading it would race.
 func formatValue(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return "nil"
+	case context.Context:
+		return "context.Context"
 	case error:
 		return fmt.Sprintf("error(%q)", x.Error())
 	case string:
 		return strconv.Quote(x)
+	}
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer {
+		if rv.IsNil() {
+			return fmt.Sprintf("(%T)(nil)", v)
+		}
+		return fmt.Sprintf("(%T)(%p)", v, v)
 	}
 	return fmt.Sprintf("%#v", v)
 }
