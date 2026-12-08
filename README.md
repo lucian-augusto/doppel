@@ -6,8 +6,35 @@ doppel brings the conciseness of Mockito and JUnit to Go testing without giving 
 type safety: mocks are generated as thin typed wrappers around a single generic core,
 so wrong argument or return types are compile errors, not runtime surprises.
 
-> Status: early development. The mock core works; the generator, injection
-> and clock packages are next. The API may change.
+> Status: early development. The mock core and generator work; injection and
+> the clock package are next. The API may change.
+
+## Generating mocks
+
+Add the generator as a tool in your module (Go 1.24+ tool directives):
+
+```sh
+go get -tool github.com/lucian-augusto/doppel/cmd/doppel
+```
+
+Mark the interfaces to mock and add a `go:generate` line:
+
+```go
+//go:generate go tool doppel gen
+
+//doppel:mock
+type OrderRepo interface {
+	Find(orderID string) (Order, error)
+	Save(order Order) error
+}
+```
+
+`go generate ./...` writes `doppel_mocks_test.go` next to the interfaces: test-only,
+in the same package. Or name interfaces explicitly with `doppel gen -i OrderRepo,PaymentGateway`.
+
+The generator handles generic interfaces, variadic methods, embedded interfaces,
+unnamed parameters and unexported interfaces. If an interface has its own `When`,
+`Verify` or `Calls` method, the mock's accessor becomes `DoppelWhen()` and so on.
 
 ```go
 func TestCheckout(t *testing.T) {
@@ -56,9 +83,9 @@ checkout.go:52: doppel: unexpected call to MockOrderRepo.Find("o-2")
 ## Roadmap
 
 1. ~~Generic mock core~~
-2. `doppel gen`: mock generator (`go tool doppel gen ./...`)
+2. ~~`doppel gen`: mock generator~~
 3. Injection: `mock.Inject[T]`, `mock.Setup[Fixture]`, `mock.Construct`
 4. `clock`: freeze and advance time on top of `testing/synctest`, time-aware stubs
 5. v0.1 release
 
-Requires Go 1.25 or newer. See [`examples/checkout`](examples/checkout) for a full example.
+Requires Go 1.26 or newer. See [`examples/checkout`](examples/checkout) for a full example.

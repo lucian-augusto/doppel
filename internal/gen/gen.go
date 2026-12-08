@@ -1,0 +1,564 @@
+// Package gen generates doppel mocks for Go interfaces.
+//
+// For each selected interface it writes a strict, fully typed mock built on
+// github.com/lucian-augusto/doppel/mock. All mocks of one package go into a
+// single _test.go file in that package.
+package gen
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/token"
+	"go/types"
+	"maps"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"text/template"
+	"unicode"
+
+	"golang.org/x/tools/go/packages"
+)
+
+const (
+	// Directive marks an interface for generation when no names are given.
+	Directive = "//doppel:mock"
+	// DefaultOutput is the file each package's mocks are written to.
+	DefaultOutput = "doppel_mocks_test.go"
+
+	mockImportPath = "github.com/lucian-augusto/doppel/mock"
+)
+
+// Config selects what to generate.
+type Config struct {
+	// Dir is the directory patterns are resolved from ("" = current).
+	Dir string
+	// Patterns are package patterns, as for go build (default ".").
+	Patterns []string
+	// Interfaces names the interfaces to mock. If empty, every interface
+	// whose doc comment contains the //doppel:mock directive is mocked.
+	Interfaces []string
+	// Output is the file name written in each package's directory.
+	Output string
+}
+
+// File is a generated file.
+type File struct {
+	Path    string // absolute path the file should be written to
+	Content []byte
+	Mocks   []string
+}
+
+// Generate loads the packages and returns one file per package that has
+// interfaces to mock.
+func Generate(cfg Config) ([]File, error) {
+	if len(cfg.Patterns) == 0 {
+		cfg.Patterns = []string{"."}
+	}
+	if cfg.Output == "" {
+		cfg.Output = DefaultOutput
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax,
+		Dir:  cfg.Dir,
+	}, cfg.Patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("load packages: %w", err)
+	}
+	var loadErrs []string
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		for _, e := range p.Errors {
+			loadErrs = append(loadErrs, e.Error())
+		}
+	})
+	if len(loadErrs) > 0 {
+		return nil, fmt.Errorf("load packages:\n  %s", strings.Join(loadErrs, "\n  "))
+	}
+
+	var files []File
+	found := map[string]bool{}
+	for _, p := range pkgs {
+		names, err := selectInterfaces(p, cfg.Interfaces)
+		if err != nil {
+			return nil, err
+		}
+		if len(names) == 0 {
+			continue
+		}
+		for _, n := range names {
+			found[n] = true
+		}
+		f, err := generatePackage(p, names, cfg.Output)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	for _, n := range cfg.Interfaces {
+		if !found[n] {
+			return nil, fmt.Errorf("interface %s not found in %s", n, strings.Join(cfg.Patterns, " "))
+		}
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no interfaces to mock in %s: name them with -i or mark them with %s",
+			strings.Join(cfg.Patterns, " "), Directive)
+	}
+	return files, nil
+}
+
+// selectInterfaces returns the names to mock in p, in source order.
+func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
+	var names []string
+	for _, f := range p.Syntax {
+		for _, d := range f.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
+				continue
+			}
+			for _, s := range gd.Specs {
+				ts := s.(*ast.TypeSpec)
+				if _, ok := ts.Type.(*ast.InterfaceType); !ok {
+					continue
+				}
+				name := ts.Name.Name
+				if len(wanted) > 0 {
+					if slices.Contains(wanted, name) {
+						names = append(names, name)
+					}
+					continue
+				}
+				doc := ts.Doc
+				if doc == nil && len(gd.Specs) == 1 {
+					doc = gd.Doc
+				}
+				if hasDirective(doc) {
+					names = append(names, name)
+				}
+			}
+		}
+	}
+	return names, nil
+}
+
+func hasDirective(doc *ast.CommentGroup) bool {
+	if doc == nil {
+		return false
+	}
+	for _, c := range doc.List {
+		if strings.TrimSpace(c.Text) == Directive {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// Model
+
+type fileData struct {
+	Package string
+	Std     []importData // standard library imports
+	Imports []importData // all other imports
+	Mocks   []mockData
+}
+
+type importData struct {
+	Alias string // empty when it equals the path's last element
+	Path  string
+}
+
+type mockData struct {
+	Name       string // MockOrderRepo
+	Lower      string // mockOrderRepo
+	Iface      string // OrderRepo
+	TParams    string // "[K comparable, V any]" or ""
+	TArgs      string // "[K, V]" or ""
+	WhenName   string
+	VerifyName string
+	CallsName  string
+	Methods    []methodData
+}
+
+type methodData struct {
+	Name     string // Find
+	TName    string // Find, upper-cased for use in type names
+	Field    string // find
+	Params   []paramData
+	Results  []string // result types
+	Variadic bool
+}
+
+type paramData struct {
+	Name      string // name used in generated function signatures
+	Orig      string // name as declared, for failure messages
+	Field     string // exported field in the Args struct
+	Type      string // as written in a signature: "string", "...any"
+	FieldType string // as stored: "string", "[]any"
+	Elem      string // element type, for variadic params
+}
+
+// ---------------------------------------------------------------------------
+// Building the model
+
+type builder struct {
+	pkg     *types.Package
+	imports map[string]string // path -> alias
+	used    map[string]string // alias -> path
+}
+
+func generatePackage(p *packages.Package, names []string, output string) (File, error) {
+	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{
+		"testing": "testing",
+		"mock":    mockImportPath,
+	}}
+	data := fileData{Package: p.Name}
+	for _, n := range names {
+		m, err := b.mock(n)
+		if err != nil {
+			return File{}, fmt.Errorf("%s.%s: %w", p.PkgPath, n, err)
+		}
+		data.Mocks = append(data.Mocks, m)
+	}
+	// Parameter names are chosen last, once every import name is known.
+	for i := range data.Mocks {
+		for j := range data.Mocks[i].Methods {
+			b.nameParams(&data.Mocks[i].Methods[j])
+		}
+	}
+
+	all := map[string]string{"testing": "testing", mockImportPath: "mock"}
+	maps.Copy(all, b.imports)
+	for _, ip := range slices.Sorted(maps.Keys(all)) {
+		alias := all[ip]
+		if alias == path.Base(ip) {
+			alias = ""
+		}
+		imp := importData{Alias: alias, Path: ip}
+		if first, _, _ := strings.Cut(ip, "/"); strings.Contains(first, ".") {
+			data.Imports = append(data.Imports, imp)
+		} else {
+			data.Std = append(data.Std, imp)
+		}
+	}
+
+	var buf bytes.Buffer
+	if err := fileTemplate.Execute(&buf, data); err != nil {
+		return File{}, fmt.Errorf("render %s: %w", p.PkgPath, err)
+	}
+	src, err := format.Source(buf.Bytes())
+	if err != nil {
+		return File{}, fmt.Errorf("format generated code for %s: %w\n%s", p.PkgPath, err, buf.Bytes())
+	}
+	dir := p.Dir
+	if dir == "" && len(p.GoFiles) > 0 {
+		dir = filepath.Dir(p.GoFiles[0])
+	}
+	var mocks []string
+	for _, m := range data.Mocks {
+		mocks = append(mocks, m.Name)
+	}
+	return File{Path: filepath.Join(dir, output), Content: src, Mocks: mocks}, nil
+}
+
+func (b *builder) mock(name string) (mockData, error) {
+	obj, ok := b.pkg.Scope().Lookup(name).(*types.TypeName)
+	if !ok {
+		return mockData{}, fmt.Errorf("not a type")
+	}
+	named, ok := obj.Type().(*types.Named)
+	if !ok {
+		return mockData{}, fmt.Errorf("not a named type")
+	}
+	iface, ok := named.Underlying().(*types.Interface)
+	if !ok {
+		return mockData{}, fmt.Errorf("not an interface")
+	}
+	if !iface.IsMethodSet() {
+		return mockData{}, fmt.Errorf("is a type constraint, not a method set: it cannot be mocked")
+	}
+	if iface.NumMethods() == 0 {
+		return mockData{}, fmt.Errorf("has no methods")
+	}
+
+	m := mockData{
+		Name:       "Mock" + upperFirst(name),
+		Lower:      "mock" + upperFirst(name),
+		Iface:      name,
+		WhenName:   "When",
+		VerifyName: "Verify",
+		CallsName:  "Calls",
+	}
+	if tps := named.TypeParams(); tps.Len() > 0 {
+		var decl, args []string
+		for tp := range tps.TypeParams() {
+			decl = append(decl, tp.Obj().Name()+" "+b.typeString(tp.Constraint()))
+			args = append(args, tp.Obj().Name())
+		}
+		m.TParams = "[" + strings.Join(decl, ", ") + "]"
+		m.TArgs = "[" + strings.Join(args, ", ") + "]"
+	}
+
+	methodNames := map[string]bool{}
+	for fn := range iface.Methods() {
+		methodNames[fn.Name()] = true
+	}
+	for _, acc := range []*string{&m.WhenName, &m.VerifyName, &m.CallsName} {
+		if methodNames[*acc] {
+			*acc = "Doppel" + *acc
+		}
+	}
+
+	tnames := map[string]string{}
+	for fn := range iface.Methods() {
+		tn := upperFirst(fn.Name())
+		if other, ok := tnames[tn]; ok {
+			return mockData{}, fmt.Errorf("methods %s and %s would generate the same type names; rename one of them", other, fn.Name())
+		}
+		tnames[tn] = fn.Name()
+	}
+
+	fields := map[string]bool{}
+	for fn := range iface.Methods() {
+		if !fn.Exported() && fn.Pkg() != b.pkg {
+			return mockData{}, fmt.Errorf("method %s is unexported in package %s: it cannot be implemented here",
+				fn.Name(), fn.Pkg().Path())
+		}
+		md := b.method(fn)
+		md.Field = uniqueName(lowerFirst(fn.Name()), func(s string) bool {
+			return token.IsKeyword(s) || methodNames[s] || fields[s]
+		})
+		fields[md.Field] = true
+		m.Methods = append(m.Methods, md)
+	}
+
+	// The When and Verify helpers get a Matching variant per method: make
+	// sure those names don't collide with each other.
+	helpers := map[string]bool{}
+	for _, md := range m.Methods {
+		for _, h := range []string{md.Name, md.Name + "Matching"} {
+			if h == md.Name+"Matching" && len(md.Params) == 0 {
+				continue
+			}
+			if helpers[h] {
+				return mockData{}, fmt.Errorf("methods %s and %sMatching would generate the same helper %s; rename one of them",
+					strings.TrimSuffix(h, "Matching"), strings.TrimSuffix(h, "Matching"), h)
+			}
+			helpers[h] = true
+		}
+	}
+	return m, nil
+}
+
+func (b *builder) method(fn *types.Func) methodData {
+	sig := fn.Signature()
+	md := methodData{Name: fn.Name(), TName: upperFirst(fn.Name()), Variadic: sig.Variadic()}
+	fieldNames := map[string]bool{}
+	for i := range sig.Params().Len() {
+		v := sig.Params().At(i)
+		p := paramData{Name: v.Name(), Orig: v.Name(), FieldType: b.typeString(v.Type())}
+		if p.Orig == "" || p.Orig == "_" {
+			p.Orig = fmt.Sprintf("p%d", i)
+		}
+		p.Type = p.FieldType
+		if md.Variadic && i == sig.Params().Len()-1 {
+			p.Elem = b.typeString(v.Type().(*types.Slice).Elem())
+			p.Type = "..." + p.Elem
+		}
+		field := upperFirst(v.Name())
+		if v.Name() == "" || v.Name() == "_" {
+			field = fmt.Sprintf("P%d", i)
+		}
+		p.Field = uniqueName(field, func(s string) bool { return fieldNames[s] })
+		fieldNames[p.Field] = true
+		md.Params = append(md.Params, p)
+	}
+	for i := range sig.Results().Len() {
+		md.Results = append(md.Results, b.typeString(sig.Results().At(i).Type()))
+	}
+	return md
+}
+
+// reserved are identifiers the generated code uses inside mock methods.
+var reserved = map[string]bool{
+	"m": true, "w": true, "v": true, "c": true, "r": true, "a": true, "fn": true,
+	"mock": true, "testing": true,
+}
+
+func (b *builder) nameParams(md *methodData) {
+	taken := map[string]bool{}
+	for i := range md.Params {
+		p := &md.Params[i]
+		name := p.Name
+		if name == "" || name == "_" || reserved[name] || b.used[name] != "" || taken[name] {
+			name = fmt.Sprintf("p%d", i)
+		}
+		name = uniqueName(name, func(s string) bool { return taken[s] || reserved[s] || b.used[s] != "" })
+		taken[name] = true
+		p.Name = name
+	}
+}
+
+func (b *builder) typeString(t types.Type) string {
+	return types.TypeString(t, b.qualifier)
+}
+
+func (b *builder) qualifier(p *types.Package) string {
+	if p == b.pkg {
+		return ""
+	}
+	if alias, ok := b.imports[p.Path()]; ok {
+		return alias
+	}
+	alias := uniqueName(p.Name(), func(s string) bool { return b.used[s] != "" || reserved[s] })
+	b.imports[p.Path()] = alias
+	b.used[alias] = p.Path()
+	return alias
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+
+func uniqueName(base string, taken func(string) bool) string {
+	if !taken(base) {
+		return base
+	}
+	if !taken(base + "_") {
+		return base + "_"
+	}
+	for i := 2; ; i++ {
+		if s := base + strconv.Itoa(i); !taken(s) {
+			return s
+		}
+	}
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
+}
+
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	r[0] = unicode.ToLower(r[0])
+	return string(r)
+}
+
+// ---------------------------------------------------------------------------
+// Template helpers
+
+var funcs = template.FuncMap{
+	// sig renders "a string, opts ...Option".
+	"sig": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = p.Name + " " + p.Type
+		}
+		return strings.Join(parts, ", ")
+	},
+	// matchSig renders "a mock.Matcher[string], opts mock.Matcher[[]Option]".
+	"matchSig": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = p.Name + " mock.Matcher[" + p.FieldType + "]"
+		}
+		return strings.Join(parts, ", ")
+	},
+	// results renders "", "error" or "(Order, error)".
+	"results": func(rs []string) string {
+		switch len(rs) {
+		case 0:
+			return ""
+		case 1:
+			return rs[0]
+		}
+		return "(" + strings.Join(rs, ", ") + ")"
+	},
+	// retParams renders "r0 Order, r1 error".
+	"retParams": func(rs []string) string {
+		parts := make([]string, len(rs))
+		for i, r := range rs {
+			parts[i] = fmt.Sprintf("r%d %s", i, r)
+		}
+		return strings.Join(parts, ", ")
+	},
+	// retVars renders "r0, r1".
+	"retVars": func(rs []string) string {
+		parts := make([]string, len(rs))
+		for i := range rs {
+			parts[i] = fmt.Sprintf("r%d", i)
+		}
+		return strings.Join(parts, ", ")
+	},
+	// retFields renders "r.R0, r.R1".
+	"retFields": func(rs []string) string {
+		parts := make([]string, len(rs))
+		for i := range rs {
+			parts[i] = fmt.Sprintf("r.R%d", i)
+		}
+		return strings.Join(parts, ", ")
+	},
+	// argsLit renders "OrderID: orderID, Opts: opts".
+	"argsLit": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = p.Field + ": " + p.Name
+		}
+		return strings.Join(parts, ", ")
+	},
+	// argsCall renders "a.OrderID, a.Opts..." to call a user function.
+	"argsCall": func(ps []paramData, variadic bool) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = "a." + p.Field
+		}
+		s := strings.Join(parts, ", ")
+		if variadic {
+			s += "..."
+		}
+		return s
+	},
+	// flatten renders "a.OrderID, a.Opts".
+	"flatten": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = "a." + p.Field
+		}
+		return strings.Join(parts, ", ")
+	},
+	// paramNames renders `"orderID", "opts"` for failure messages.
+	"paramNames": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = strconv.Quote(p.Orig)
+		}
+		return strings.Join(parts, ", ")
+	},
+	// values renders "mock.Value(orderID), mock.Value(opts)".
+	"values": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = "mock.Value(" + p.Name + ")"
+		}
+		return strings.Join(parts, ", ")
+	},
+	// argOfs renders "mock.ArgOf(orderID), mock.ArgOf(opts)".
+	"argOfs": func(ps []paramData) string {
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = "mock.ArgOf(" + p.Name + ")"
+		}
+		return strings.Join(parts, ", ")
+	},
+	"last": func(ps []paramData) paramData { return ps[len(ps)-1] },
+}

@@ -1,6 +1,8 @@
 // Package checkout is a small example domain used to exercise doppel's API.
 package checkout
 
+//go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen
+
 import (
 	"errors"
 	"fmt"
@@ -31,11 +33,13 @@ var (
 	ErrAlreadyPaid = errors.New("order already paid")
 )
 
+//doppel:mock
 type OrderRepo interface {
 	Find(orderID string) (Order, error)
 	Save(order Order) error
 }
 
+//doppel:mock
 type PaymentGateway interface {
 	Charge(payment Payment) error
 }

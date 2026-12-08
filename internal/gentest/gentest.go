@@ -1,0 +1,66 @@
+// Package gentest holds interfaces that exercise the generator's edge cases.
+// Their mocks are generated into doppel_mocks_test.go (kept up to date by a
+// test in internal/gen) and exercised by gentest_test.go.
+package gentest
+
+//go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen
+
+import (
+	"context"
+	"io"
+	"time"
+
+	othermock "github.com/lucian-augusto/doppel/internal/gentest/other"
+)
+
+// Logger has a variadic parameter and no results.
+//
+//doppel:mock
+type Logger interface {
+	Log(level int, msg string, args ...any)
+}
+
+// Store is generic.
+//
+//doppel:mock
+type Store[K comparable, V any] interface {
+	Get(key K) (V, bool)
+	Put(key K, value V) error
+	Keys() []K
+}
+
+// Stream embeds another package's interface and uses named results.
+//
+//doppel:mock
+type Stream interface {
+	io.Closer
+	Read(ctx context.Context, p []byte) (n int, err error)
+}
+
+// Weird has unnamed and blank parameters, parameters named like identifiers
+// the generated code uses, and a type from a package also named "mock".
+//
+//doppel:mock
+type Weird interface {
+	Do(string, int) error
+	Apply(m map[string]int, r io.Reader, fn func() error, mock othermock.Thing)
+	Blank(_ string, _ int) bool
+	Ping(context context.Context) error
+}
+
+// Scheduler has methods named like the mock's own When and Calls accessors.
+//
+//doppel:mock
+type Scheduler interface {
+	When(at time.Time) bool
+	Calls() int
+}
+
+// clock is unexported, has an unexported method, and a method whose
+// lower-cased name is a Go keyword.
+//
+//doppel:mock
+type clock interface {
+	now() time.Time
+	Type() string
+}
