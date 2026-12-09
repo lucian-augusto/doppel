@@ -126,3 +126,48 @@ func TestInterfacesInUnusableFiles(t *testing.T) {
 		t.Errorf("Generate(-i Plain) = %v, %v", files, err)
 	}
 }
+
+// A file name like repo_linux.go limits a file to some platforms just like
+// a build line does, whichever platform the generator runs on.
+func TestInterfacesInPlatformNamedFiles(t *testing.T) {
+	tests := []struct{ iface, file string }{
+		{"Repo", "repo_linux.go"},
+		{"Conn", "conn_windows_amd64.go"},
+		{"", ".go, a file limited to some platforms by its name"}, // directive mode: either file
+	}
+	for _, tt := range tests {
+		t.Run(tt.iface, func(t *testing.T) {
+			cfg := Config{Dir: "testdata/filename"}
+			if tt.iface != "" {
+				cfg.Interfaces = []string{tt.iface}
+			}
+			_, err := Generate(cfg)
+			want := tt.file + ", a file limited to some platforms by its name"
+			if tt.iface == "" {
+				want = tt.file
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want it to contain %q", err, want)
+			}
+		})
+	}
+}
+
+func TestPlatformNamed(t *testing.T) {
+	for name, want := range map[string]bool{
+		"repo_linux.go":               true,
+		"conn_windows_amd64.go":       true,
+		"x_arm64.go":                  true,
+		"repo_darwin_test.go":         true,
+		"repo.go":                     false,
+		"repo_test.go":                false,
+		"repo_unix.go":                false, // unix is a build tag, not a file name suffix
+		"linux.go":                    false, // the suffix needs a leading underscore
+		"store_linuxish.go":           false,
+		"doppel_mocks_linux_tests.go": false,
+	} {
+		if got := platformNamed(filepath.Join("dir", name)); got != want {
+			t.Errorf("platformNamed(%s) = %v, want %v", name, got, want)
+		}
+	}
+}

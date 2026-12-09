@@ -9,11 +9,13 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/build/constraint"
 	"go/format"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"maps"
 	"path"
 	"path/filepath"
@@ -152,6 +154,9 @@ func checkUnusableFiles(p *packages.Package, wanted []string, output string) err
 		case hasBuildConstraint(f):
 			problem = "a file with build constraints, so its mock would only compile on some platforms; " +
 				"move it to a file without them"
+		case platformNamed(name):
+			problem = "a file limited to some platforms by its name, so its mock would only compile on those; " +
+				"move it to a file without an OS or architecture suffix"
 		default:
 			continue
 		}
@@ -160,6 +165,23 @@ func checkUnusableFiles(p *packages.Package, wanted []string, output string) err
 		}
 	}
 	return nil
+}
+
+// platformNamed reports whether go/build limits the file at path to some
+// platforms by its name alone, as with repo_linux.go or
+// conn_windows_amd64_test.go.
+func platformNamed(path string) bool {
+	base := filepath.Base(path)
+	if strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".") {
+		return false // go/build ignores these files for another reason
+	}
+	ctx := build.Default
+	ctx.GOOS, ctx.GOARCH = "doppelnone", "doppelnone" // no OS or architecture suffix matches these
+	ctx.OpenFile = func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("package p\n")), nil // only the name counts
+	}
+	match, err := ctx.MatchFile(filepath.Dir(path), base)
+	return err == nil && !match
 }
 
 func hasBuildConstraint(f *ast.File) bool {
