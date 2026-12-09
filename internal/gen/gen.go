@@ -289,6 +289,12 @@ func (b *builder) mock(name string) (mockData, error) {
 	if !ok {
 		return mockData{}, fmt.Errorf("not a type")
 	}
+	if _, ok := obj.Type().(*types.Alias); ok {
+		return mockData{}, fmt.Errorf(
+			"is a type alias: mock the interface it refers to, or make it a defined type (type %s interface{...})",
+			name,
+		)
+	}
 	named, ok := obj.Type().(*types.Named)
 	if !ok {
 		return mockData{}, fmt.Errorf("not a named type")

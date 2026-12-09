@@ -53,6 +53,7 @@ func TestErrors(t *testing.T) {
 		{"Clash", "methods Find and FindMatching would generate the same helper FindMatching"},
 		{"CaseClash", "would generate the same type names"},
 		{"Empty", "has no methods"},
+		{"Alias", "is a type alias: mock the interface it refers to"},
 		{"Missing", "interface Missing not found"},
 		{"NotAnInterface", "interface NotAnInterface not found"},
 	}
