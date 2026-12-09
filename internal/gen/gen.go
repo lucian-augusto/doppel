@@ -135,7 +135,9 @@ func Generate(cfg Config) ([]File, error) {
 func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
 	var names []string
 	for _, f := range p.Syntax {
-		if hasBuildConstraint(f) || platformNamed(p.Fset.Position(f.Package).Filename) {
+		// PositionFor without line directives: the file's real name, not
+		// the one a //line comment gives its code.
+		if hasBuildConstraint(f) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
 			continue
 		}
 		names = append(names, interfacesIn(f, wanted)...)
@@ -200,8 +202,8 @@ func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusa
 // conn_windows_amd64_test.go.
 func platformNamed(path string) bool {
 	base := filepath.Base(path)
-	if strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".") {
-		return false // go/build ignores these files for another reason
+	if filepath.Ext(base) != ".go" || strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".") {
+		return false // not a Go file, or one go/build ignores for another reason
 	}
 	ctx := build.Default
 	ctx.GOOS, ctx.GOARCH = "doppelnone", "doppelnone" // no OS or architecture suffix matches these

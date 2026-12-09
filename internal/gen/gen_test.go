@@ -236,3 +236,18 @@ func TestNamedInterfaceAcrossPackages(t *testing.T) {
 		t.Errorf("err = %v, want it to contain %q", err, want)
 	}
 }
+
+// A //line directive (as in goyacc output) renames positions, not the file:
+// the file's real name decides whether it is limited to some platforms.
+func TestLineDirectiveDoesNotHideTheFile(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/linedir", Interfaces: []string{"Store"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockStore" {
+		t.Errorf("mocks = %s, want MockStore", got)
+	}
+	if platformNamed("parser.y") {
+		t.Error(`platformNamed("parser.y") = true, want false for a non-Go file`)
+	}
+}
