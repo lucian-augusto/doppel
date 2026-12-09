@@ -17,6 +17,7 @@ import (
 	"go/types"
 	"io"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -162,9 +163,16 @@ func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusa
 	if len(files) == 0 {
 		return nil, nil
 	}
-	tests, err := filepath.Glob(filepath.Join(filepath.Dir(files[0]), "*_test.go"))
+	dir := filepath.Dir(files[0])
+	entries, err := os.ReadDir(dir) // not a Glob: the directory name may contain pattern characters
 	if err != nil {
 		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+	}
+	var tests []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+			tests = append(tests, filepath.Join(dir, e.Name()))
+		}
 	}
 	var decls []unusableDecl
 	for _, name := range slices.Concat(files, tests) {

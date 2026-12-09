@@ -251,3 +251,36 @@ func TestLineDirectiveDoesNotHideTheFile(t *testing.T) {
 		t.Error(`platformNamed("parser.y") = true, want false for a non-Go file`)
 	}
 }
+
+// Directory names are used literally, even with characters that are
+// special in file name patterns.
+func TestPatternCharactersInDirectoryNames(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, content string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{"br[x]", "br["} {
+		write(dir+"/go.mod", "module example.com/x\n\ngo 1.26\n")
+		write(dir+"/a.go", "package x\n\n//doppel:mock\ntype Plain interface{ A() }\n")
+	}
+	// A sibling that the pattern br[x]/*_test.go would match.
+	write("brx/b_test.go", "package x\n\n//doppel:mock\ntype Sibling interface{ S() }\n")
+
+	for _, dir := range []string{"br[x]", "br["} {
+		files, err := Generate(Config{Dir: filepath.Join(root, dir)})
+		if err != nil {
+			t.Errorf("%s: %v", dir, err)
+			continue
+		}
+		if got := strings.Join(files[0].Mocks, ","); got != "MockPlain" {
+			t.Errorf("%s: mocks = %s, want MockPlain", dir, got)
+		}
+	}
+}
