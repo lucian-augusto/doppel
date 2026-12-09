@@ -112,11 +112,12 @@ func InOrder(t testing.TB, vs ...*Verification) {
 	}
 	var last uint64
 	for i, v := range vs {
+		// The earliest call after the previous step. Calls are stored in
+		// order, but take the minimum rather than rely on that.
 		next, found := uint64(0), false
 		for _, s := range v.seqs {
-			if s > last {
+			if s > last && (!found || s < next) {
 				next, found = s, true
-				break
 			}
 		}
 		if !found {

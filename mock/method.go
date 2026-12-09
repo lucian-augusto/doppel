@@ -152,43 +152,46 @@ func (m *Method[A, R]) Invoke(args A) R {
 	m.base.t.Helper()
 	vals := m.flatten(args)
 	site := callerSite(2)
-	n := seq.Add(1)
 
-	m.mu.Lock()
-	m.calls = append(m.calls, invocation[A]{args: args, vals: vals, seq: n, site: site})
-	var chosen, exhausted *Call[A, R]
-	for _, c := range m.stubs {
-		if !matchAll(c.matchers, vals) {
-			continue
-		}
-		if c.count < c.max {
-			chosen = c
-			break
-		}
-		exhausted = c
-	}
+	var chosen *Call[A, R]
 	var answer func(A) R
 	var delay time.Duration
 	var failure string
-	switch {
-	case chosen != nil:
-		chosen.count++
-		answer = chosen.answer
-		delay = chosen.delay
-	case exhausted != nil:
-		exhausted.count++
-		failure = fmt.Sprintf(
-			"doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
-			describeCall(m.fullName(), vals),
-			site,
-			exhausted.site,
-			describeTimes(exhausted.min, exhausted.max),
-			exhausted.count,
-		)
-	case !m.base.cfg.lenient:
-		failure = m.unexpectedLocked(vals, site)
-	}
-	m.mu.Unlock()
+	func() {
+		m.mu.Lock()
+		defer m.mu.Unlock() // also when a user matcher panics
+		// Numbered under the lock, so each method's calls are stored in order.
+		m.calls = append(m.calls, invocation[A]{args: args, vals: vals, seq: seq.Add(1), site: site})
+		var exhausted *Call[A, R]
+		for _, c := range m.stubs {
+			if !matchAll(c.matchers, vals) {
+				continue
+			}
+			if c.count < c.max {
+				chosen = c
+				break
+			}
+			exhausted = c
+		}
+		switch {
+		case chosen != nil:
+			chosen.count++
+			answer = chosen.answer
+			delay = chosen.delay
+		case exhausted != nil:
+			exhausted.count++
+			failure = fmt.Sprintf(
+				"doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
+				describeCall(m.fullName(), vals),
+				site,
+				exhausted.site,
+				describeTimes(exhausted.min, exhausted.max),
+				exhausted.count,
+			)
+		case !m.base.cfg.lenient:
+			failure = m.unexpectedLocked(vals, site)
+		}
+	}()
 
 	if chosen != nil {
 		for i, am := range chosen.matchers {
@@ -310,14 +313,16 @@ func (m *Method[A, R]) Verify(args ...ArgMatcher) *Verification {
 		desc: describeStub(m.fullName(), args),
 		site: callerSite(2),
 	}
-	m.mu.Lock()
-	for _, inv := range m.calls {
-		if matchAll(args, inv.vals) {
-			v.seqs = append(v.seqs, inv.seq)
+	func() {
+		m.mu.Lock()
+		defer m.mu.Unlock() // also when a user matcher panics
+		for _, inv := range m.calls {
+			if matchAll(args, inv.vals) {
+				v.seqs = append(v.seqs, inv.seq)
+			}
+			v.actual = append(v.actual, received{name: m.name, vals: inv.vals, site: inv.site})
 		}
-		v.actual = append(v.actual, received{name: m.name, vals: inv.vals, site: inv.site})
-	}
-	m.mu.Unlock()
+	}()
 	m.base.addVerification(v)
 	return v
 }

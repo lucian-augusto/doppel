@@ -137,3 +137,58 @@ func TestCancelledDelayWithoutErrorResult(t *testing.T) {
 		}
 	})
 }
+
+// A matcher that panics must not leave the mock locked: the panic is the
+// test's failure, and the cleanup checks still run.
+func TestPanickingMatcherDoesNotBlockCleanup(t *testing.T) {
+	broken := That("broken", func(string) bool { panic("matcher bug") })
+	for name, use := range map[string]func(g *greeter){
+		"Invoke": func(g *greeter) {
+			g.on(broken, Any[int]())
+			_, _ = g.Greet("x", 1)
+		},
+		"Verify": func(g *greeter) {
+			g.on(Any[string](), Any[int]()).AnyTimes()
+			_, _ = g.Greet("x", 1)
+			g.verify(broken, Any[int]())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ft := &fakeT{}
+			g := newGreeter(ft, Lenient())
+			func() {
+				defer func() {
+					if r := recover(); r != "matcher bug" {
+						t.Errorf("recover() = %v, want the matcher's panic", r)
+					}
+				}()
+				use(g)
+			}()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer func() { _ = recover() }() // the broken matcher may run again while checking
+				ft.finish()
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("cleanup is blocked: the mock stayed locked after the matcher panicked")
+			}
+		})
+	}
+}
+
+// Concurrent calls can be stored out of sequence order. InOrder must use
+// the earliest call after the previous step, not the first one stored.
+func TestInOrderWithCallsStoredOutOfOrder(t *testing.T) {
+	ft := &fakeT{}
+	step := func(desc string, seqs ...uint64) *Verification {
+		return &Verification{t: ft, desc: desc, seqs: seqs}
+	}
+	InOrder(ft, step("first", 1), step("second", 5, 3), step("third", 4))
+	if errs := ft.errors(); len(errs) > 0 {
+		t.Errorf("InOrder failed although 1 < 3 < 4 is in order:\n%s", errs[0])
+	}
+}
