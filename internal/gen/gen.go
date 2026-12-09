@@ -145,13 +145,17 @@ func Generate(cfg Config) ([]File, error) {
 }
 
 // checkOutput fails unless output names a _test.go file that the go tool
-// builds. Mocks are test-only: in a non-test file they would be part of the
+// builds on every platform. Mocks are test-only: in a non-test file they would be part of the
 // production build, and once stale they would stop the package from
 // loading, so they could never be regenerated.
 func checkOutput(output string) error {
 	if filepath.Base(output) != output || !strings.HasSuffix(output, "_test.go") ||
 		strings.HasPrefix(output, "_") || strings.HasPrefix(output, ".") {
 		return fmt.Errorf("output %s must be the name of a _test.go file, such as %s", output, DefaultOutput)
+	}
+	if platformNamed(output) {
+		return fmt.Errorf("output %s has an OS or architecture suffix, so only some builds would include it; "+
+			"use a name without one, such as %s", output, DefaultOutput)
 	}
 	return nil
 }
@@ -845,7 +849,7 @@ func declaredNames(p *packages.Package, output string) (map[string]string, error
 	}
 	fset := token.NewFileSet()
 	for _, name := range others {
-		if filepath.Ext(name) != ".go" {
+		if filepath.Ext(name) != ".go" || filepath.Base(name) == output { // output is about to be replaced
 			continue
 		}
 		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)

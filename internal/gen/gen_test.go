@@ -379,6 +379,30 @@ func TestOutputMustBeATestFile(t *testing.T) {
 			t.Errorf("Output %q: err = %v, want it to contain %q", output, err, want)
 		}
 	}
+
+	// Only some builds include a file with an OS or architecture suffix.
+	for _, output := range []string{"mocks_linux_test.go", "mocks_arm64_test.go", "mocks_windows_amd64_test.go"} {
+		_, err := Generate(Config{Dir: "testdata/selection", Output: output})
+		want := "output " + output + " has an OS or architecture suffix"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Output %q: err = %v, want it to contain %q", output, err, want)
+		}
+	}
+	if _, err := Generate(Config{Dir: "testdata/selection", Output: "mocks_unix_test.go"}); err != nil {
+		t.Errorf("Output mocks_unix_test.go (unix is not a file name suffix): %v", err)
+	}
+}
+
+// The output file is about to be replaced, so its names don't count, even
+// when the current build leaves it out.
+func TestOutputLeftOutOfTheBuildIsReplaced(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/taggedoutput"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockStore" {
+		t.Errorf("mocks = %s, want MockStore", got)
+	}
 }
 
 // A type parameter named like a name the generated code uses would be
