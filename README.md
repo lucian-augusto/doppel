@@ -1,5 +1,10 @@
 # doppel
 
+[![CI](https://github.com/lucian-augusto/doppel/actions/workflows/ci.yml/badge.svg)](https://github.com/lucian-augusto/doppel/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/lucian-augusto/doppel.svg)](https://pkg.go.dev/github.com/lucian-augusto/doppel)
+[![Go Report Card](https://goreportcard.com/badge/github.com/lucian-augusto/doppel)](https://goreportcard.com/report/github.com/lucian-augusto/doppel)
+[![Go version](https://img.shields.io/github/go-mod/go-version/lucian-augusto/doppel)](go.mod)
+
 **Test doubles, injection and time control for Go.**
 
 doppel brings the conciseness of Mockito and JUnit to Go testing without giving up
