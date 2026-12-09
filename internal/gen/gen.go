@@ -68,6 +68,9 @@ func Generate(cfg Config) ([]File, error) {
 	if cfg.Output == "" {
 		cfg.Output = DefaultOutput
 	}
+	if err := checkOutput(cfg.Output); err != nil {
+		return nil, err
+	}
 	pkgs, err := packages.Load(&packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax | packages.NeedModule,
 		Dir:  cfg.Dir,
@@ -139,6 +142,18 @@ func Generate(cfg Config) ([]File, error) {
 			strings.Join(cfg.Patterns, " "), Directive)
 	}
 	return files, nil
+}
+
+// checkOutput fails unless output names a _test.go file that the go tool
+// builds. Mocks are test-only: in a non-test file they would be part of the
+// production build, and once stale they would stop the package from
+// loading, so they could never be regenerated.
+func checkOutput(output string) error {
+	if filepath.Base(output) != output || !strings.HasSuffix(output, "_test.go") ||
+		strings.HasPrefix(output, "_") || strings.HasPrefix(output, ".") {
+		return fmt.Errorf("output %s must be the name of a _test.go file, such as %s", output, DefaultOutput)
+	}
+	return nil
 }
 
 // selectInterfaces returns the names to mock in p, in source order. Files

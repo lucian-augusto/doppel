@@ -367,3 +367,16 @@ func TestGeneratedNameCollisions(t *testing.T) {
 		})
 	}
 }
+
+// Mocks are test-only: a non-test output would put them, and the testing
+// package, in the production build, and once stale it would stop the
+// package from loading, so it could never be regenerated.
+func TestOutputMustBeATestFile(t *testing.T) {
+	for _, output := range []string{"mocks.go", "mocks_test.txt", "dir/mocks_test.go", "_test.go"} {
+		_, err := Generate(Config{Dir: "testdata/selection", Output: output})
+		want := "output " + output + " must be the name of a _test.go file"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Output %q: err = %v, want it to contain %q", output, err, want)
+		}
+	}
+}

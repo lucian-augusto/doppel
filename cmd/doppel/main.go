@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	doppel gen [-i Iface1,Iface2] [-o file] [packages]
+//	doppel gen [-i Iface1,Iface2] [-o file_test.go] [packages]
 //
 // With no -i, every interface whose doc comment contains //doppel:mock is
 // mocked. Mocks for each package are written to doppel_mocks_test.go in
@@ -30,13 +30,13 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "gen" {
-		fmt.Fprintln(stderr, "usage: doppel gen [-i Iface1,Iface2] [-o file] [packages]")
+		fmt.Fprintln(stderr, "usage: doppel gen [-i Iface1,Iface2] [-o file_test.go] [packages]")
 		return 2
 	}
 	fs := flag.NewFlagSet("doppel gen", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	ifaces := fs.String("i", "", "comma-separated interfaces to mock (default: those marked "+gen.Directive+")")
-	out := fs.String("o", gen.DefaultOutput, "file name written in each package's directory")
+	out := fs.String("o", gen.DefaultOutput, "_test.go file name written in each package's directory")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}

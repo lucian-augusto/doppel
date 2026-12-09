@@ -13,7 +13,7 @@ The first release. Requires Go 1.26 or newer.
 
 - **Mock generator** (`doppel gen`, run with `go tool doppel gen`): generates typed
   mocks for interfaces marked with `//doppel:mock` or named with `-i`, into
-  `doppel_mocks_test.go`. Handles generic interfaces, variadic methods, embedded
+  `doppel_mocks_test.go` or another `_test.go` file named with `-o`. Handles generic interfaces, variadic methods, embedded
   interfaces (including ones from other packages), unnamed parameters and
   unexported interfaces. Reports an error, instead of generating mocks that don't
   compile everywhere, for interfaces declared in `_test.go` files, in files with an
