@@ -212,3 +212,27 @@ func TestNeedsIgnoreTag(t *testing.T) {
 		}
 	}
 }
+
+// With -i over several packages, a name declared in a usable file in one
+// package is mocked there; other packages' test-only or platform-only
+// declarations of the same name are left alone.
+func TestNamedInterfaceAcrossPackages(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/multi", Patterns: []string{"./..."}, Interfaces: []string{"Store"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || filepath.Base(filepath.Dir(files[0].Path)) != "a" {
+		var paths []string
+		for _, f := range files {
+			paths = append(paths, f.Path)
+		}
+		t.Fatalf("generated %v, want only a/%s", paths, DefaultOutput)
+	}
+
+	// A name declared only in unusable files still gets the explanation.
+	_, err = Generate(Config{Dir: "testdata/multi", Patterns: []string{"./..."}, Interfaces: []string{"Only"}})
+	if want := "multi/b.Only is declared in b_test.go, a test file"; err == nil ||
+		!strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want it to contain %q", err, want)
+	}
+}

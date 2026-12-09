@@ -85,9 +85,19 @@ func Generate(cfg Config) ([]File, error) {
 
 	var files []File
 	found := map[string]bool{}
+	unusable := map[string]error{} // the first unusable declaration of each -i name
 	for _, p := range pkgs {
-		if err := checkUnusableFiles(p, cfg.Interfaces, cfg.Output); err != nil {
+		decls, err := unusableDecls(p, cfg.Interfaces, cfg.Output)
+		if err != nil {
 			return nil, err
+		}
+		for _, d := range decls {
+			if len(cfg.Interfaces) == 0 {
+				return nil, d.err // a marked interface can't be mocked where it is
+			}
+			if unusable[d.name] == nil {
+				unusable[d.name] = d.err
+			}
 		}
 		names, err := selectInterfaces(p, cfg.Interfaces)
 		if err != nil {
@@ -106,6 +116,9 @@ func Generate(cfg Config) ([]File, error) {
 		files = append(files, f)
 	}
 	for _, n := range cfg.Interfaces {
+		if !found[n] && unusable[n] != nil {
+			return nil, unusable[n] // declared, but only where it can't be mocked
+		}
 		if !found[n] {
 			return nil, fmt.Errorf("interface %s not found in %s", n, strings.Join(cfg.Patterns, " "))
 		}
@@ -117,29 +130,41 @@ func Generate(cfg Config) ([]File, error) {
 	return files, nil
 }
 
-// selectInterfaces returns the names to mock in p, in source order.
+// selectInterfaces returns the names to mock in p, in source order. Files
+// limited to some platforms are left out: unusableDecls reports those.
 func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
 	var names []string
 	for _, f := range p.Syntax {
+		if hasBuildConstraint(f) || platformNamed(p.Fset.Position(f.Package).Filename) {
+			continue
+		}
 		names = append(names, interfacesIn(f, wanted)...)
 	}
 	return names, nil
 }
 
-// checkUnusableFiles fails if an interface to mock is declared where a
-// mock of it would not compile everywhere: in a file with build
-// constraints, or in a _test.go file. Files the current build leaves out
-// are parsed too, so the error doesn't depend on the OS it runs on.
-func checkUnusableFiles(p *packages.Package, wanted []string, output string) error {
+// unusableDecl is an interface to mock declared where a mock of it would
+// not compile everywhere.
+type unusableDecl struct {
+	name string
+	err  error // explains where it is and what to do
+}
+
+// unusableDecls returns the interfaces to mock that p declares where a
+// mock of them would not compile everywhere: in a file limited to some
+// platforms, or in a _test.go file. Files the current build leaves out
+// are parsed too, so the result doesn't depend on the OS it runs on.
+func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusableDecl, error) {
 	fset := token.NewFileSet()
 	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
 	if len(files) == 0 {
-		return nil
+		return nil, nil
 	}
 	tests, err := filepath.Glob(filepath.Join(filepath.Dir(files[0]), "*_test.go"))
 	if err != nil {
-		return fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
 	}
+	var decls []unusableDecl
 	for _, name := range slices.Concat(files, tests) {
 		if filepath.Base(name) == output || filepath.Ext(name) != ".go" {
 			continue
@@ -162,11 +187,12 @@ func checkUnusableFiles(p *packages.Package, wanted []string, output string) err
 		default:
 			continue
 		}
-		if found := interfacesIn(f, wanted); len(found) > 0 {
-			return fmt.Errorf("%s.%s is declared in %s, %s", p.PkgPath, found[0], filepath.Base(name), problem)
+		for _, n := range interfacesIn(f, wanted) {
+			err := fmt.Errorf("%s.%s is declared in %s, %s", p.PkgPath, n, filepath.Base(name), problem)
+			decls = append(decls, unusableDecl{name: n, err: err})
 		}
 	}
-	return nil
+	return decls, nil
 }
 
 // platformNamed reports whether go/build limits the file at path to some
