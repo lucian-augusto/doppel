@@ -755,6 +755,13 @@ func (b *builder) qualifier(p *types.Package) string {
 	return alias
 }
 
+// isResultVar reports whether name is one of the r0, r1... variables the
+// generated code declares for results.
+func isResultVar(name string) bool {
+	digits, ok := strings.CutPrefix(name, "r")
+	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
+}
+
 // templateLocals are the variables the generated code declares inside
 // generic mocks' functions, where a type parameter of the same name would
 // clash with them.
@@ -763,15 +770,20 @@ var templateLocals = map[string]bool{
 	"a": true, "r": true, "fn": true, "d": true, "n": true, "err": true,
 }
 
-// checkTypeParams fails if a mock's type parameter is named like a variable
-// or an import the generated code uses.
+// checkTypeParams fails if a mock's type parameter is named like a variable,
+// a built-in, a type or an import the generated code uses.
 func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
 	for _, m := range mocks {
+		typeNames := append(generatedNames(m), m.Iface)
 		for _, tp := range m.TNames {
 			what := ""
 			switch {
-			case templateLocals[tp]:
+			case templateLocals[tp], isResultVar(tp):
 				what = "a variable"
+			case types.Universe.Lookup(tp) != nil:
+				what = "a built-in"
+			case slices.Contains(typeNames, tp):
+				what = "a type"
 			case b.used[tp] != "" && b.used[tp] != declaredHere:
 				what = "an import"
 			default:
@@ -784,16 +796,21 @@ func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
 	return nil
 }
 
+// generatedNames returns the top-level names the mock m declares.
+func generatedNames(m mockData) []string {
+	names := []string{m.Name, "New" + m.Name, m.Name + "When", m.Name + "Verify", m.Name + "Calls"}
+	for _, md := range m.Methods {
+		names = append(names, md.ArgsName, md.RetsName, md.CallName)
+	}
+	return names
+}
+
 // checkGeneratedNames fails if two mocks would declare the same top-level
 // name, or one would declare a name the package already has.
 func checkGeneratedNames(p *packages.Package, mocks []mockData, declared map[string]string) error {
 	owner := map[string]string{} // generated name -> interface
 	for _, m := range mocks {
-		names := []string{m.Name, "New" + m.Name, m.Name + "When", m.Name + "Verify", m.Name + "Calls"}
-		for _, md := range m.Methods {
-			names = append(names, md.ArgsName, md.RetsName, md.CallName)
-		}
-		for _, n := range names {
+		for _, n := range generatedNames(m) {
 			if where, ok := declared[n]; ok {
 				if file, ok := strings.CutSuffix(where, generatedMark); ok {
 					return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s, a generated file: "+

@@ -410,6 +410,12 @@ func TestOutputLeftOutOfTheBuildIsReplaced(t *testing.T) {
 func TestTypeParameterNamedLikeGeneratedCode(t *testing.T) {
 	tests := []struct{ dir, want string }{
 		{"local", "local.Box: type parameter t has the same name as a variable in the generated code; rename it"},
+		{"result", "result.Box: type parameter r0 has the same name as a variable in the generated code; rename it"},
+		{"builtin", "builtin.Box: type parameter int has the same name as a built-in in the generated code; rename it"},
+		{
+			"generated",
+			"generated.Box: type parameter MockBox has the same name as a type in the generated code; rename it",
+		},
 		{
 			"import",
 			"import.Box: type parameter mock has the same name as an import in the generated code; rename it",
