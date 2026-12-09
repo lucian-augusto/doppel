@@ -52,6 +52,10 @@
 //	mock.InOrder(t, repo.Verify().Find("o-1"), pay.Verify().ChargeMatching(mock.Any[Payment]()))
 //	repo.Calls().Find()[0].OrderID
 //
+// Arguments are recorded as passed, as Mockito does: if the code under test
+// changes a slice or map after passing it, Calls, captors and failure
+// messages show its current contents, not those at the time of the call.
+//
 // # Injection
 //
 // Generated mocks register themselves for their interface, so the package
