@@ -813,9 +813,10 @@ func checkGeneratedNames(p *packages.Package, mocks []mockData, declared map[str
 const generatedMark = " (generated)"
 
 // declaredNames returns the package-level names of p, with the base name of
-// the file declaring each, including those declared in its _test.go files
-// (other than output), which share the generated file's scope but aren't
-// part of p's type information.
+// the file declaring each. It includes those declared in p's _test.go files
+// (other than output), which share the generated file's scope, and in files
+// the current build leaves out but others include: neither is part of p's
+// type information.
 func declaredNames(p *packages.Package, output string) (map[string]string, error) {
 	names := map[string]string{}
 	for _, n := range p.Types.Scope().Names() {
@@ -825,53 +826,63 @@ func declaredNames(p *packages.Package, output string) (map[string]string, error
 			names[n] = filepath.Base(pos.Filename)
 		}
 	}
-	if len(p.GoFiles) == 0 {
+	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
+	if len(files) == 0 {
 		return names, nil
 	}
-	dir := filepath.Dir(p.GoFiles[0])
+	dir := filepath.Dir(files[0])
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
 	}
-	fset := token.NewFileSet()
+	// The package's test files, and the files the current build leaves out,
+	// which other builds include.
+	others := slices.Clone(p.IgnoredFiles)
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") || e.Name() == output {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") && e.Name() != output {
+			others = append(others, filepath.Join(dir, e.Name()))
+		}
+	}
+	fset := token.NewFileSet()
+	for _, name := range others {
+		if filepath.Ext(name) != ".go" {
 			continue
 		}
-		f, err := parser.ParseFile(
-			fset,
-			filepath.Join(dir, e.Name()),
-			nil,
-			parser.ParseComments|parser.SkipObjectResolution,
-		)
-		if err != nil || f.Name.Name != p.Name {
-			continue // a broken file, or an external test package with its own scope
+		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil || f.Name.Name != p.Name || needsIgnoreTag(f) {
+			continue // broken, another package (an external test or a helper script), or never built
 		}
-		where := e.Name()
+		where := filepath.Base(name)
 		if ast.IsGenerated(f) {
 			where += generatedMark
 		}
-		for _, d := range f.Decls {
-			switch d := d.(type) {
-			case *ast.FuncDecl:
-				if d.Recv == nil {
-					names[d.Name.Name] = where
-				}
-			case *ast.GenDecl:
-				for _, spec := range d.Specs {
-					switch spec := spec.(type) {
-					case *ast.TypeSpec:
-						names[spec.Name.Name] = where
-					case *ast.ValueSpec:
-						for _, n := range spec.Names {
-							names[n.Name] = where
-						}
+		addTopLevelNames(names, f, where)
+	}
+	return names, nil
+}
+
+// addTopLevelNames records the package-level names f declares, as declared
+// in the file where.
+func addTopLevelNames(names map[string]string, f *ast.File, where string) {
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				names[d.Name.Name] = where
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					names[spec.Name.Name] = where
+				case *ast.ValueSpec:
+					for _, n := range spec.Names {
+						names[n.Name] = where
 					}
 				}
 			}
 		}
 	}
-	return names, nil
 }
 
 // ---------------------------------------------------------------------------

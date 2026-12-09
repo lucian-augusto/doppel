@@ -398,3 +398,15 @@ func TestTypeParameterNamedLikeGeneratedCode(t *testing.T) {
 		}
 	}
 }
+
+// Names declared in files the current build leaves out count too, so the
+// generated file compiles in every build, whichever OS generated it.
+func TestNamesInFilesTheBuildLeavesOut(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/ignoredname"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `doppelmock "github.com/lucian-augusto/doppel/mock"`; !strings.Contains(string(files[0].Content), want) {
+		t.Errorf("the mock package is not imported as doppelmock:\n%s", files[0].Content)
+	}
+}
