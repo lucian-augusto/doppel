@@ -1,0 +1,2 @@
+# Keep LF everywhere, so generated files compare equal on Windows too.
+* text=auto eol=lf
