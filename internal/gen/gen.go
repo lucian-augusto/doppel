@@ -9,7 +9,9 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -82,6 +84,9 @@ func Generate(cfg Config) ([]File, error) {
 	var files []File
 	found := map[string]bool{}
 	for _, p := range pkgs {
+		if err := checkUnusableFiles(p, cfg.Interfaces, cfg.Output); err != nil {
+			return nil, err
+		}
 		names, err := selectInterfaces(p, cfg.Interfaces)
 		if err != nil {
 			return nil, err
@@ -114,34 +119,94 @@ func Generate(cfg Config) ([]File, error) {
 func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
 	var names []string
 	for _, f := range p.Syntax {
-		for _, d := range f.Decls {
-			gd, ok := d.(*ast.GenDecl)
-			if !ok || gd.Tok != token.TYPE {
-				continue
-			}
-			for _, s := range gd.Specs {
-				ts := s.(*ast.TypeSpec)
-				if _, ok := ts.Type.(*ast.InterfaceType); !ok {
-					continue
-				}
-				name := ts.Name.Name
-				if len(wanted) > 0 {
-					if slices.Contains(wanted, name) {
-						names = append(names, name)
-					}
-					continue
-				}
-				doc := ts.Doc
-				if doc == nil && len(gd.Specs) == 1 {
-					doc = gd.Doc
-				}
-				if hasDirective(doc) {
-					names = append(names, name)
-				}
+		names = append(names, interfacesIn(f, wanted)...)
+	}
+	return names, nil
+}
+
+// checkUnusableFiles fails if an interface to mock is declared where a
+// mock of it would not compile everywhere: in a file with build
+// constraints, or in a _test.go file. Files the current build leaves out
+// are parsed too, so the error doesn't depend on the OS it runs on.
+func checkUnusableFiles(p *packages.Package, wanted []string, output string) error {
+	fset := token.NewFileSet()
+	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
+	if len(files) == 0 {
+		return nil
+	}
+	tests, err := filepath.Glob(filepath.Join(filepath.Dir(files[0]), "*_test.go"))
+	if err != nil {
+		return fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+	}
+	for _, name := range slices.Concat(files, tests) {
+		if filepath.Base(name) == output || filepath.Ext(name) != ".go" {
+			continue
+		}
+		var problem string
+		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+		switch {
+		case err != nil:
+			continue // the type checker reports errors in files that are built
+		case strings.HasSuffix(name, "_test.go"):
+			problem = "a test file: doppel only mocks interfaces declared in package code; move it to a non-test file"
+		case hasBuildConstraint(f):
+			problem = "a file with build constraints, so its mock would only compile on some platforms; " +
+				"move it to a file without them"
+		default:
+			continue
+		}
+		if found := interfacesIn(f, wanted); len(found) > 0 {
+			return fmt.Errorf("%s.%s is declared in %s, %s", p.PkgPath, found[0], filepath.Base(name), problem)
+		}
+	}
+	return nil
+}
+
+func hasBuildConstraint(f *ast.File) bool {
+	for _, cg := range f.Comments {
+		if cg.Pos() > f.Package {
+			break
+		}
+		for _, c := range cg.List {
+			if constraint.IsGoBuild(c.Text) || constraint.IsPlusBuild(c.Text) {
+				return true
 			}
 		}
 	}
-	return names, nil
+	return false
+}
+
+// interfacesIn returns the interfaces declared in f that are named in
+// wanted or, if wanted is empty, marked with the directive.
+func interfacesIn(f *ast.File, wanted []string) []string {
+	var names []string
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, s := range gd.Specs {
+			ts := s.(*ast.TypeSpec)
+			if _, ok := ts.Type.(*ast.InterfaceType); !ok {
+				continue
+			}
+			name := ts.Name.Name
+			if len(wanted) > 0 {
+				if slices.Contains(wanted, name) {
+					names = append(names, name)
+				}
+				continue
+			}
+			doc := ts.Doc
+			if doc == nil && len(gd.Specs) == 1 {
+				doc = gd.Doc
+			}
+			if hasDirective(doc) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }
 
 func hasDirective(doc *ast.CommentGroup) bool {

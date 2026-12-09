@@ -95,3 +95,34 @@ func TestLoadErrors(t *testing.T) {
 		t.Error("loading a missing directory succeeded")
 	}
 }
+
+func TestInterfacesInUnusableFiles(t *testing.T) {
+	tests := []struct {
+		dir, iface string // iface is passed with -i when set
+		want       string
+	}{
+		{"constrained", "", "constrained.Built is declared in built.go, a file with build constraints"},
+		{"ignoredfile", "", "ignoredfile.Never is declared in never.go, a file with build constraints"},
+		{"ignoredfile", "Never", "ignoredfile.Never is declared in never.go, a file with build constraints"},
+		{"testfile", "", "testfile.TestOnly is declared in helpers_test.go, a test file"},
+		{"testfile", "TestOnly", "testfile.TestOnly is declared in helpers_test.go, a test file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir+"/"+tt.iface, func(t *testing.T) {
+			cfg := Config{Dir: "testdata/" + tt.dir}
+			if tt.iface != "" {
+				cfg.Interfaces = []string{tt.iface}
+			}
+			_, err := Generate(cfg)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+
+	// Naming only the interfaces in usable files still works.
+	files, err := Generate(Config{Dir: "testdata/testfile", Interfaces: []string{"Plain"}})
+	if err != nil || len(files) != 1 || files[0].Mocks[0] != "MockPlain" {
+		t.Errorf("Generate(-i Plain) = %v, %v", files, err)
+	}
+}
