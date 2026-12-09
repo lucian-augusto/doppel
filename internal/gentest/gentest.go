@@ -56,6 +56,14 @@ type Scheduler interface {
 	Calls() int
 }
 
+// Collide has parameters whose field names collide once capitalized, so
+// the generator must number them: A, A_, A__, A_2.
+//
+//doppel:mock
+type Collide interface {
+	Mix(a string, A int, a_ bool, A_ float64) string
+}
+
 // clock is unexported, has an unexported method, and a method whose
 // lower-cased name is a Go keyword.
 //

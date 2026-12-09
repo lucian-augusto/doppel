@@ -171,3 +171,16 @@ func TestGeneratedDelayHonoursContext(t *testing.T) {
 		}
 	})
 }
+
+func TestCollidingParameterNames(t *testing.T) {
+	c := NewMockCollide(t)
+	c.When().Mix("s", 1, true, 2.5).Return("ok")
+
+	if got := c.Mix("s", 1, true, 2.5); got != "ok" {
+		t.Errorf("Mix = %q", got)
+	}
+	args := c.Calls().Mix()[0]
+	if args.A != "s" || args.A_ != 1 || !args.A__ || args.A_2 != 2.5 {
+		t.Errorf("args = %+v", args)
+	}
+}
