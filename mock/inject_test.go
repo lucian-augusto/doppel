@@ -232,7 +232,11 @@ func TestRegisterPanics(t *testing.T) {
 	}{
 		{"not an interface", func() { Register[int](newGreeter) }, "int is not an interface"},
 		{"does not implement", func() { Register[Store](newGreeter) }, "*mock.greeter does not implement mock.Store"},
-		{"duplicate", func() { Register[Greeter](newGreeter) }, "already registered to *mock.greeter"},
+		{
+			"another mock for the same interface",
+			func() { Register[Greeter](func(testing.TB, ...Option) realGreeter { return realGreeter{} }) },
+			"Register[mock.Greeter]: already registered to *mock.greeter, not mock.realGreeter",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -256,4 +260,18 @@ func TestGetNamesTheFieldToPass(t *testing.T) {
 
 	ft = runFake(func(ft *fakeT) { Get[*greeter](ft, realGreeter{}) })
 	wantError(t, ft, "got mock.realGreeter, not a *mock.greeter (was a mock injected there?)")
+}
+
+// Registering the same mock for the same interface again, as two tests of
+// a generic mock do, or one test run with -count=2, changes nothing.
+func TestRegisterSamePairAgain(t *testing.T) {
+	Register[Greeter](newGreeter)
+	Register[Greeter](newGreeter)
+
+	svc := Inject[service](t)
+	if _, ok := svc.Greeter.(*greeter); !ok {
+		t.Errorf("Greeter = %T, want *greeter", svc.Greeter)
+	}
+	svc.Greeter.(*greeter).on(Any[string](), Any[int]()).AnyTimes()
+	svc.backup.(*greeter).on(Any[string](), Any[int]()).AnyTimes()
 }

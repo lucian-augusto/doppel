@@ -29,9 +29,13 @@ var registry = struct {
 
 // Register tells Inject, Setup and Construct which mock to create for
 // interface I. Generated code calls it from init for every non-generic
-// mock; call it yourself for an instantiation of a generic mock:
+// mock; call it yourself for an instantiation of a generic mock, in each
+// test that needs it:
 //
 //	mock.Register[Store[string, int]](NewMockStore[string, int])
+//
+// Registering the same mock type for I again does nothing. Registering a
+// different one panics.
 func Register[I, M any](newMock func(testing.TB, ...Option) M) {
 	it, mt := reflect.TypeFor[I](), reflect.TypeFor[M]()
 	if it.Kind() != reflect.Interface {
@@ -43,7 +47,10 @@ func Register[I, M any](newMock func(testing.TB, ...Option) M) {
 	registry.Lock()
 	defer registry.Unlock()
 	if prev, ok := registry.byIface[it]; ok {
-		panic(fmt.Sprintf("doppel: Register[%s]: already registered to %s", it, prev.mock))
+		if prev.mock == mt {
+			return // registered again, by another test or another -count run
+		}
+		panic(fmt.Sprintf("doppel: Register[%s]: already registered to %s, not %s", it, prev.mock, mt))
 	}
 	r := &registration{iface: it, mock: mt, new: func(t testing.TB, opts ...Option) any { return newMock(t, opts...) }}
 	registry.byIface[it] = r
