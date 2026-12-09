@@ -37,9 +37,28 @@ type OrderRepo interface {
 `go generate ./...` writes `doppel_mocks_test.go` next to the interfaces: test-only,
 in the same package. Or name interfaces explicitly with `doppel gen -i OrderRepo,PaymentGateway`.
 
-The generator handles generic interfaces, variadic methods, embedded interfaces,
-unnamed parameters and unexported interfaces. If an interface has its own `When`,
-`Verify` or `Calls` method, the mock's accessor becomes `DoppelWhen()` and so on.
+Mark each interface with its own `//doppel:mock` line. A directive above a
+`type (...)` group of several types applies to none of them.
+
+The generator handles generic interfaces, variadic methods, embedded interfaces
+(including ones from other packages, such as `io.Reader`) and unexported interfaces.
+A few naming rules:
+
+- `Calls()` returns each call's arguments as a struct, with one exported field per
+  parameter: `Find(orderID string)` gives `OrderID`. Unnamed parameters are numbered
+  `P0`, `P1`... and names that collide once capitalized get a suffix.
+- If an interface has its own `When`, `Verify` or `Calls` method, the mock's accessor
+  becomes `DoppelWhen()` and so on.
+
+To mock an interface from another package, embed it in one of yours:
+
+```go
+//doppel:mock
+type Transport interface{ http.RoundTripper }
+```
+
+Interfaces must be declared in non-test files without build constraints, so the
+generated mocks compile on every platform. The generator reports an error otherwise.
 
 ```go
 func TestCheckout(t *testing.T) {
