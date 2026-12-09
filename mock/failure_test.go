@@ -137,3 +137,45 @@ func TestCancelledDelayWithoutErrorResult(t *testing.T) {
 		}
 	})
 }
+
+// A matcher that panics must not leave the mock locked: the panic is the
+// test's failure, and the cleanup checks still run.
+func TestPanickingMatcherDoesNotBlockCleanup(t *testing.T) {
+	broken := That("broken", func(string) bool { panic("matcher bug") })
+	for name, use := range map[string]func(g *greeter){
+		"Invoke": func(g *greeter) {
+			g.on(broken, Any[int]())
+			_, _ = g.Greet("x", 1)
+		},
+		"Verify": func(g *greeter) {
+			g.on(Any[string](), Any[int]()).AnyTimes()
+			_, _ = g.Greet("x", 1)
+			g.verify(broken, Any[int]())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ft := &fakeT{}
+			g := newGreeter(ft, Lenient())
+			func() {
+				defer func() {
+					if r := recover(); r != "matcher bug" {
+						t.Errorf("recover() = %v, want the matcher's panic", r)
+					}
+				}()
+				use(g)
+			}()
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer func() { _ = recover() }() // the broken matcher may run again while checking
+				ft.finish()
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("cleanup is blocked: the mock stayed locked after the matcher panicked")
+			}
+		})
+	}
+}
