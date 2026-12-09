@@ -245,3 +245,15 @@ func TestRegisterPanics(t *testing.T) {
 		})
 	}
 }
+
+func TestGetNamesTheFieldToPass(t *testing.T) {
+	ft := runFake(func(ft *fakeT) {
+		svc := Inject[service](ft)
+		Get[*greeter](ft, svc)
+	})
+	wantError(t, ft, "got *mock.service, not a *mock.greeter (pass the field that holds the mock: "+
+		"mock.Get[*mock.greeter](t, x.Greeter))")
+
+	ft = runFake(func(ft *fakeT) { Get[*greeter](ft, realGreeter{}) })
+	wantError(t, ft, "got mock.realGreeter, not a *mock.greeter (was a mock injected there?)")
+}

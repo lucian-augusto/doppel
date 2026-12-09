@@ -2,6 +2,8 @@ package gen
 
 import (
 	"bytes"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +95,250 @@ func TestLoadErrors(t *testing.T) {
 	_, err = Generate(Config{Dir: "testdata/does-not-exist"})
 	if err == nil {
 		t.Error("loading a missing directory succeeded")
+	}
+}
+
+func TestInterfacesInUnusableFiles(t *testing.T) {
+	tests := []struct {
+		dir, iface string // iface is passed with -i when set
+		want       string
+	}{
+		{"constrained", "", "constrained.Built is declared in built.go, a file with build constraints"},
+		{"ignoredfile", "", "ignoredfile.Never is declared in never.go, a file with build constraints"},
+		{"ignoredfile", "Never", "ignoredfile.Never is declared in never.go, a file with build constraints"},
+		{"testfile", "", "testfile.TestOnly is declared in helpers_test.go, a test file"},
+		{"testfile", "TestOnly", "testfile.TestOnly is declared in helpers_test.go, a test file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir+"/"+tt.iface, func(t *testing.T) {
+			cfg := Config{Dir: "testdata/" + tt.dir}
+			if tt.iface != "" {
+				cfg.Interfaces = []string{tt.iface}
+			}
+			_, err := Generate(cfg)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+
+	// Naming only the interfaces in usable files still works.
+	files, err := Generate(Config{Dir: "testdata/testfile", Interfaces: []string{"Plain"}})
+	if err != nil || len(files) != 1 || files[0].Mocks[0] != "MockPlain" {
+		t.Errorf("Generate(-i Plain) = %v, %v", files, err)
+	}
+}
+
+// A file name like repo_linux.go limits a file to some platforms just like
+// a build line does, whichever platform the generator runs on.
+func TestInterfacesInPlatformNamedFiles(t *testing.T) {
+	tests := []struct{ iface, file string }{
+		{"Repo", "repo_linux.go"},
+		{"Conn", "conn_windows_amd64.go"},
+		{"", ".go, a file limited to some platforms by its name"}, // directive mode: either file
+	}
+	for _, tt := range tests {
+		t.Run(tt.iface, func(t *testing.T) {
+			cfg := Config{Dir: "testdata/filename"}
+			if tt.iface != "" {
+				cfg.Interfaces = []string{tt.iface}
+			}
+			_, err := Generate(cfg)
+			want := tt.file + ", a file limited to some platforms by its name"
+			if tt.iface == "" {
+				want = tt.file
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want it to contain %q", err, want)
+			}
+		})
+	}
+}
+
+func TestPlatformNamed(t *testing.T) {
+	for name, want := range map[string]bool{
+		"repo_linux.go":               true,
+		"conn_windows_amd64.go":       true,
+		"x_arm64.go":                  true,
+		"repo_darwin_test.go":         true,
+		"repo.go":                     false,
+		"repo_test.go":                false,
+		"repo_unix.go":                false, // unix is a build tag, not a file name suffix
+		"linux.go":                    false, // the suffix needs a leading underscore
+		"store_linuxish.go":           false,
+		"doppel_mocks_linux_tests.go": false,
+	} {
+		if got := platformNamed(filepath.Join("dir", name)); got != want {
+			t.Errorf("platformNamed(%s) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// Files that are never part of the package, like //go:build ignore helper
+// scripts, don't count as constrained declarations.
+func TestFilesOutsideThePackageAreSkipped(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/helpers", Interfaces: []string{"Store"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockStore" {
+		t.Errorf("mocks = %s, want MockStore", got)
+	}
+	if !strings.Contains(string(files[0].Content), "Get(key string) string") {
+		t.Errorf("MockStore was not generated from a.go:\n%s", files[0].Content)
+	}
+}
+
+func TestNeedsIgnoreTag(t *testing.T) {
+	for header, want := range map[string]bool{
+		"//go:build ignore":                   true,
+		"//go:build ignore && linux":          true,
+		"// +build ignore":                    true,
+		"//go:build linux":                    false,
+		"//go:build !ignore":                  false,
+		"//go:build ignore || linux":          false,
+		"//go:build !doppel_never":            false,
+		"//go:build linux && !linux":          true,
+		"//go:build !ignore && linux":         false,
+		"//go:build ignore\n// +build ignore": true,
+		"// just a comment, no build":         false,
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", header+"\n\npackage x\n", parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := needsIgnoreTag(f); got != want {
+			t.Errorf("needsIgnoreTag(%q) = %v, want %v", header, got, want)
+		}
+	}
+}
+
+// With -i over several packages, a name declared in a usable file in one
+// package is mocked there; other packages' test-only or platform-only
+// declarations of the same name are left alone.
+func TestNamedInterfaceAcrossPackages(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/multi", Patterns: []string{"./..."}, Interfaces: []string{"Store"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || filepath.Base(filepath.Dir(files[0].Path)) != "a" {
+		var paths []string
+		for _, f := range files {
+			paths = append(paths, f.Path)
+		}
+		t.Fatalf("generated %v, want only a/%s", paths, DefaultOutput)
+	}
+
+	// A name declared only in unusable files still gets the explanation.
+	_, err = Generate(Config{Dir: "testdata/multi", Patterns: []string{"./..."}, Interfaces: []string{"Only"}})
+	if want := "multi/b.Only is declared in b_test.go, a test file"; err == nil ||
+		!strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want it to contain %q", err, want)
+	}
+}
+
+// A //line directive (as in goyacc output) renames positions, not the file:
+// the file's real name decides whether it is limited to some platforms.
+func TestLineDirectiveDoesNotHideTheFile(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/linedir", Interfaces: []string{"Store"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockStore" {
+		t.Errorf("mocks = %s, want MockStore", got)
+	}
+	if platformNamed("parser.y") {
+		t.Error(`platformNamed("parser.y") = true, want false for a non-Go file`)
+	}
+}
+
+// Directory names are used literally, even with characters that are
+// special in file name patterns.
+func TestPatternCharactersInDirectoryNames(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, content string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{"br[x]", "br["} {
+		write(dir+"/go.mod", "module example.com/x\n\ngo 1.26\n")
+		write(dir+"/a.go", "package x\n\n//doppel:mock\ntype Plain interface{ A() }\n")
+	}
+	// A sibling that the pattern br[x]/*_test.go would match.
+	write("brx/b_test.go", "package x\n\n//doppel:mock\ntype Sibling interface{ S() }\n")
+
+	for _, dir := range []string{"br[x]", "br["} {
+		files, err := Generate(Config{Dir: filepath.Join(root, dir)})
+		if err != nil {
+			t.Errorf("%s: %v", dir, err)
+			continue
+		}
+		if got := strings.Join(files[0].Mocks, ","); got != "MockPlain" {
+			t.Errorf("%s: mocks = %s, want MockPlain", dir, got)
+		}
+	}
+}
+
+// Constraints every build meets don't stop generation; others do.
+func TestConstraintsEveryBuildMeets(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/goversion"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockEither,MockVersioned" {
+		t.Errorf("mocks = %s, want MockEither,MockVersioned (file order)", got)
+	}
+
+	_, err = Generate(Config{Dir: "testdata/purego"})
+	want := "purego.Fast is declared in asm.go, a file with build constraints that not every build meets, " +
+		"so its mock would only compile in some builds"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want it to contain %q", err, want)
+	}
+}
+
+func TestLimitsBuilds(t *testing.T) {
+	for header, want := range map[string]bool{
+		"//go:build go1.22":            false, // the module needs Go 1.26
+		"//go:build go1.26":            false,
+		"//go:build go1.22 || purego":  false,
+		"//go:build purego || !purego": false,
+		"//go:build go1.27":            true, // a newer Go than the module needs
+		"//go:build !go1.22":           true,
+		"//go:build !purego":           true,
+		"//go:build linux":             true,
+		"//go:build go1.22 && linux":   true,
+		"// +build go1.22":             false,
+		"// no constraint":             false,
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", header+"\n\npackage x\n", parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := limitsBuilds(f, 26); got != want {
+			t.Errorf("limitsBuilds(%q) = %v, want %v", header, got, want)
+		}
+	}
+}
+
+// Every interface that can't be mocked is reported, not just the first,
+// and nothing is generated.
+func TestReportsEveryUnusableDeclaration(t *testing.T) {
+	for _, ifaces := range [][]string{nil, {"InTest", "OnLinux", "Fine"}} {
+		files, err := Generate(Config{Dir: "testdata/twobad", Patterns: []string{"./..."}, Interfaces: ifaces})
+		if files != nil {
+			t.Errorf("-i %v: generated %d files despite the errors", ifaces, len(files))
+		}
+		for _, want := range []string{"p1.InTest is declared in p1_test.go", "p2.OnLinux is declared in p2_linux.go"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("-i %v: err = %v, want it to contain %q", ifaces, err, want)
+			}
+		}
 	}
 }

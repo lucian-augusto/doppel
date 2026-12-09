@@ -105,9 +105,9 @@ type Mocks struct {
 	list []any
 }
 
-// Get returns a mock of type M. from is either a field or value holding the
-// mock (svc.Repo) or the *Mocks returned by Construct. It fails the test
-// if no single mock of type M is found.
+// Get returns a mock of type M. from is either the field or value holding
+// the mock (svc.Repo, not svc) or the *Mocks returned by Construct. It fails
+// the test if no single mock of type M is found.
 //
 //	repo := mock.Get[*MockOrderRepo](t, svc.Repo)
 func Get[M any](t testing.TB, from any) M {
@@ -135,10 +135,37 @@ func Get[M any](t testing.TB, from any) M {
 	}
 	v, ok := from.(M)
 	if !ok {
-		t.Fatalf("doppel: Get[%s]: got %T, not a %s (was a mock injected there?)", mt, from, mt)
+		hint := "was a mock injected there?"
+		if fields := fieldsHolding(from, mt); len(fields) > 0 {
+			hint = fmt.Sprintf("pass the field that holds the mock: mock.Get[%s](t, x.%s)", mt, fields[0])
+		}
+		t.Fatalf("doppel: Get[%s]: got %T, not a %s (%s)", mt, from, mt, hint)
 		return zero
 	}
 	return v
+}
+
+// fieldsHolding returns the names of the fields of from, a struct or a
+// pointer to one, whose current value has type mt.
+func fieldsHolding(from any, mt reflect.Type) []string {
+	v := reflect.ValueOf(from)
+	if v.Kind() == reflect.Pointer && !v.IsNil() {
+		v = v.Elem()
+	}
+	if v.Kind() != reflect.Struct {
+		return nil
+	}
+	var names []string
+	for i := range v.NumField() {
+		f := v.Field(i)
+		if f.Kind() == reflect.Interface && !f.IsNil() {
+			f = f.Elem()
+		}
+		if f.IsValid() && f.Type() == mt {
+			names = append(names, v.Type().Field(i).Name)
+		}
+	}
+	return names
 }
 
 // Inject creates a T and fills every interface field (exported or not)

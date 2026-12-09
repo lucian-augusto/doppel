@@ -7,15 +7,33 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
         go: ["1.26.x", "stable"]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  # Uses doppel from a separate module, as a project depending on it would.
+  smoke:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: testdata/smoke
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"
+      - run: go mod tidy
+      - run: go generate ./...
       - run: go vet ./...
       - run: go test -race ./...
 

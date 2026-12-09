@@ -7,12 +7,18 @@ package gen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
+	"go/build"
+	"go/build/constraint"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -63,7 +69,7 @@ func Generate(cfg Config) ([]File, error) {
 		cfg.Output = DefaultOutput
 	}
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax | packages.NeedModule,
 		Dir:  cfg.Dir,
 	}, cfg.Patterns...)
 	if err != nil {
@@ -79,9 +85,26 @@ func Generate(cfg Config) ([]File, error) {
 		return nil, fmt.Errorf("load packages:\n  %s", strings.Join(loadErrs, "\n  "))
 	}
 
+	// Every problem is collected and reported together, and then nothing is
+	// generated: a run either writes every mock asked for or none.
+	var errs []error
 	var files []File
 	found := map[string]bool{}
+	unusable := map[string]error{} // the first unusable declaration of each -i name
 	for _, p := range pkgs {
+		decls, err := unusableDecls(p, cfg.Interfaces, cfg.Output)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range decls {
+			if len(cfg.Interfaces) == 0 {
+				errs = append(errs, d.err) // a marked interface can't be mocked where it is
+				continue
+			}
+			if unusable[d.name] == nil {
+				unusable[d.name] = d.err
+			}
+		}
 		names, err := selectInterfaces(p, cfg.Interfaces)
 		if err != nil {
 			return nil, err
@@ -94,14 +117,22 @@ func Generate(cfg Config) ([]File, error) {
 		}
 		f, err := generatePackage(p, names, cfg.Output)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 		files = append(files, f)
 	}
 	for _, n := range cfg.Interfaces {
-		if !found[n] {
-			return nil, fmt.Errorf("interface %s not found in %s", n, strings.Join(cfg.Patterns, " "))
+		switch {
+		case found[n]:
+		case unusable[n] != nil:
+			errs = append(errs, unusable[n]) // declared, but only where it can't be mocked
+		default:
+			errs = append(errs, fmt.Errorf("interface %s not found in %s", n, strings.Join(cfg.Patterns, " ")))
 		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no interfaces to mock in %s: name them with -i or mark them with %s",
@@ -110,38 +141,222 @@ func Generate(cfg Config) ([]File, error) {
 	return files, nil
 }
 
-// selectInterfaces returns the names to mock in p, in source order.
+// selectInterfaces returns the names to mock in p, in source order. Files
+// limited to some platforms are left out: unusableDecls reports those.
 func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
 	var names []string
 	for _, f := range p.Syntax {
-		for _, d := range f.Decls {
-			gd, ok := d.(*ast.GenDecl)
-			if !ok || gd.Tok != token.TYPE {
+		// PositionFor without line directives: the file's real name, not
+		// the one a //line comment gives its code.
+		if limitsBuilds(f, goMinor(p)) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
+			continue
+		}
+		names = append(names, interfacesIn(f, wanted)...)
+	}
+	return names, nil
+}
+
+// unusableDecl is an interface to mock declared where a mock of it would
+// not compile everywhere.
+type unusableDecl struct {
+	name string
+	err  error // explains where it is and what to do
+}
+
+// unusableDecls returns the interfaces to mock that p declares where a
+// mock of them would not compile everywhere: in a file limited to some
+// platforms, or in a _test.go file. Files the current build leaves out
+// are parsed too, so the result doesn't depend on the OS it runs on.
+func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusableDecl, error) {
+	fset := token.NewFileSet()
+	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
+	if len(files) == 0 {
+		return nil, nil
+	}
+	dir := filepath.Dir(files[0])
+	entries, err := os.ReadDir(dir) // not a Glob: the directory name may contain pattern characters
+	if err != nil {
+		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+	}
+	var tests []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") {
+			tests = append(tests, filepath.Join(dir, e.Name()))
+		}
+	}
+	var decls []unusableDecl
+	for _, name := range slices.Concat(files, tests) {
+		if filepath.Base(name) == output || filepath.Ext(name) != ".go" {
+			continue
+		}
+		var problem string
+		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+		switch {
+		case err != nil:
+			continue // the type checker reports errors in files that are built
+		case needsIgnoreTag(f), !slices.Contains(p.GoFiles, name) && f.Name.Name != p.Name:
+			continue // never part of the package, like a //go:build ignore helper script
+		case strings.HasSuffix(name, "_test.go"):
+			problem = "a test file: doppel only mocks interfaces declared in package code; move it to a non-test file"
+		case limitsBuilds(f, goMinor(p)):
+			problem = "a file with build constraints that not every build meets, " +
+				"so its mock would only compile in some builds; move it to a file without them"
+		case platformNamed(name):
+			problem = "a file limited to some platforms by its name, so its mock would only compile on those; " +
+				"move it to a file without an OS or architecture suffix"
+		default:
+			continue
+		}
+		for _, n := range interfacesIn(f, wanted) {
+			err := fmt.Errorf("%s.%s is declared in %s, %s", p.PkgPath, n, filepath.Base(name), problem)
+			decls = append(decls, unusableDecl{name: n, err: err})
+		}
+	}
+	return decls, nil
+}
+
+// platformNamed reports whether go/build limits the file at path to some
+// platforms by its name alone, as with repo_linux.go or
+// conn_windows_amd64_test.go.
+func platformNamed(path string) bool {
+	base := filepath.Base(path)
+	if filepath.Ext(base) != ".go" || strings.HasPrefix(base, "_") || strings.HasPrefix(base, ".") {
+		return false // not a Go file, or one go/build ignores for another reason
+	}
+	ctx := build.Default
+	ctx.GOOS, ctx.GOARCH = "doppelnone", "doppelnone" // no OS or architecture suffix matches these
+	ctx.OpenFile = func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("package p\n")), nil // only the name counts
+	}
+	match, err := ctx.MatchFile(filepath.Dir(path), base)
+	return err == nil && !match
+}
+
+// limitsBuilds reports whether some builds of the module leave f out: its
+// build constraints don't hold for every combination of their tags. Go
+// version tags up to the module's go version (go1.22 when the module needs
+// Go 1.26) hold in every build.
+func limitsBuilds(f *ast.File, goMinor int) bool {
+	_, all, ok := tryTags(f, func(tag string) (value, fixed bool) {
+		minor, isRelease := strings.CutPrefix(tag, "go1.")
+		n, err := strconv.Atoi(minor)
+		if isRelease && err == nil && n <= goMinor {
+			return true, true
+		}
+		return false, false
+	})
+	return !ok || !all
+}
+
+// needsIgnoreTag reports whether f is only built with the "ignore" tag,
+// the convention for files that are never part of a build: whether no
+// combination of its other tags satisfies its constraints.
+func needsIgnoreTag(f *ast.File) bool {
+	some, _, ok := tryTags(f, func(tag string) (value, fixed bool) { return false, tag == "ignore" })
+	return ok && !some
+}
+
+// tryTags evaluates the build constraints of f with every combination of
+// their tags, except that fixed can hold some tags at a value. It reports
+// whether some combination builds f and whether all do. ok is false when
+// there are too many tags to try every combination.
+func tryTags(f *ast.File, fixed func(tag string) (value, fixed bool)) (some, all, ok bool) {
+	exprs := buildConstraints(f)
+	var free []string
+	for _, expr := range exprs {
+		expr.Eval(func(tag string) bool { // visits every tag: Eval doesn't short-circuit
+			if _, isFixed := fixed(tag); !isFixed && !slices.Contains(free, tag) {
+				free = append(free, tag)
+			}
+			return false
+		})
+	}
+	if len(free) > 16 {
+		return false, false, false
+	}
+	all = true
+	for set := range 1 << len(free) {
+		on := func(tag string) bool {
+			if v, isFixed := fixed(tag); isFixed {
+				return v
+			}
+			return set&(1<<slices.Index(free, tag)) != 0
+		}
+		if slices.ContainsFunc(exprs, func(e constraint.Expr) bool { return !e.Eval(on) }) {
+			all = false
+		} else {
+			some = true
+		}
+	}
+	return some, all, true
+}
+
+// goMinor returns the minor version of the go line in p's go.mod (26 for
+// "go 1.26.0"), or 0 if it is unknown.
+func goMinor(p *packages.Package) int {
+	if p.Module == nil {
+		return 0
+	}
+	parts := strings.Split(p.Module.GoVersion, ".")
+	if len(parts) < 2 || parts[0] != "1" {
+		return 0
+	}
+	n, _ := strconv.Atoi(parts[1])
+	return n
+}
+
+// buildConstraints returns the //go:build and // +build lines of f.
+func buildConstraints(f *ast.File) []constraint.Expr {
+	var exprs []constraint.Expr
+	for _, cg := range f.Comments {
+		if cg.Pos() > f.Package {
+			break
+		}
+		for _, c := range cg.List {
+			if !constraint.IsGoBuild(c.Text) && !constraint.IsPlusBuild(c.Text) {
 				continue
 			}
-			for _, s := range gd.Specs {
-				ts := s.(*ast.TypeSpec)
-				if _, ok := ts.Type.(*ast.InterfaceType); !ok {
-					continue
-				}
-				name := ts.Name.Name
-				if len(wanted) > 0 {
-					if slices.Contains(wanted, name) {
-						names = append(names, name)
-					}
-					continue
-				}
-				doc := ts.Doc
-				if doc == nil && len(gd.Specs) == 1 {
-					doc = gd.Doc
-				}
-				if hasDirective(doc) {
-					names = append(names, name)
-				}
+			if expr, err := constraint.Parse(c.Text); err == nil {
+				exprs = append(exprs, expr)
+			} else {
+				exprs = append(exprs, &constraint.TagExpr{Tag: "invalid"}) // still a constraint
 			}
 		}
 	}
-	return names, nil
+	return exprs
+}
+
+// interfacesIn returns the interfaces declared in f that are named in
+// wanted or, if wanted is empty, marked with the directive.
+func interfacesIn(f *ast.File, wanted []string) []string {
+	var names []string
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, s := range gd.Specs {
+			ts := s.(*ast.TypeSpec)
+			if _, ok := ts.Type.(*ast.InterfaceType); !ok {
+				continue
+			}
+			name := ts.Name.Name
+			if len(wanted) > 0 {
+				if slices.Contains(wanted, name) {
+					names = append(names, name)
+				}
+				continue
+			}
+			doc := ts.Doc
+			if doc == nil && len(gd.Specs) == 1 {
+				doc = gd.Doc
+			}
+			if hasDirective(doc) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names
 }
 
 func hasDirective(doc *ast.CommentGroup) bool {

@@ -1,20 +1,3 @@
-// Package clock controls time in tests.
-//
-// The preferred way is clock.Test, built on testing/synctest: inside it,
-// the time package itself is fake, so production code needs no changes.
-// time.Now, time.Sleep, timers, tickers and context deadlines all use a
-// clock that only moves when every goroutine in the test is blocked, and
-// then jumps straight to the next event. A test that "waits" an hour
-// finishes in microseconds, and durations are exact.
-//
-//	clock.Test(t, func(t *testing.T) {
-//		clock.Set(t, time.Date(2028, 2, 29, 23, 59, 59, 0, time.UTC))
-//		clock.Advance(t, 2*time.Second)
-//		// time.Now() is now 2028-03-01 00:00:01 UTC
-//	})
-//
-// For code that cannot run inside a synctest bubble (real network I/O,
-// other processes), inject a Clock and use NewFake in tests.
 package clock
 
 import (

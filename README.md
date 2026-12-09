@@ -37,9 +37,35 @@ type OrderRepo interface {
 `go generate ./...` writes `doppel_mocks_test.go` next to the interfaces: test-only,
 in the same package. Or name interfaces explicitly with `doppel gen -i OrderRepo,PaymentGateway`.
 
-The generator handles generic interfaces, variadic methods, embedded interfaces,
-unnamed parameters and unexported interfaces. If an interface has its own `When`,
-`Verify` or `Calls` method, the mock's accessor becomes `DoppelWhen()` and so on.
+Mark each interface with its own `//doppel:mock` line. A directive above a
+`type (...)` group of several types applies to none of them.
+
+The generator handles generic interfaces, variadic methods, embedded interfaces
+(including ones from other packages, such as `io.Reader`) and unexported interfaces.
+A few naming rules:
+
+- `Calls()` returns each call's arguments as a struct, with one exported field per
+  parameter: `Find(orderID string)` gives `OrderID`. Unnamed parameters are numbered
+  `P0`, `P1`... and names that collide once capitalized get a suffix.
+- If an interface has its own `When`, `Verify` or `Calls` method, the mock's accessor
+  becomes `DoppelWhen()` and so on.
+
+To mock an interface from another package, embed it in one of yours:
+
+```go
+//doppel:mock
+type Transport interface{ http.RoundTripper }
+```
+
+Interfaces must be declared where every build of the package includes them, so the
+generated mocks compile everywhere:
+
+- in package code, not in a `_test.go` file;
+- in a file without an OS or architecture suffix, like `repo_linux.go`;
+- in a file without a build constraint that some builds don't meet. A Go version
+  constraint your module's `go` line already meets, like `//go:build go1.22`, is fine.
+
+The generator reports an error, naming the file, otherwise.
 
 ```go
 func TestCheckout(t *testing.T) {
@@ -156,6 +182,7 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 5. v0.1 release
 
 Requires Go 1.26 or newer. See [`examples/checkout`](examples/checkout) for a full example.
+Changes between versions are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## License
 
