@@ -14,6 +14,8 @@ import (
 	"github.com/lucian-augusto/doppel/clock"
 )
 
+// Fetcher downloads the resource at a URL.
+//
 //doppel:mock
 type Fetcher interface {
 	Fetch(ctx context.Context, url string) ([]byte, error)
@@ -73,16 +75,19 @@ type item struct {
 	expires time.Time
 }
 
+// NewCache returns a Cache whose entries expire after ttl, as read from c.
 func NewCache(c clock.Clock, ttl time.Duration) *Cache {
 	return &Cache{clock: c, ttl: ttl, items: map[string]item{}}
 }
 
+// Put stores value under key.
 func (c *Cache) Put(key, value string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.items[key] = item{value: value, expires: c.clock.Now().Add(c.ttl)}
 }
 
+// Get returns the value under key, unless it is missing or expired.
 func (c *Cache) Get(key string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

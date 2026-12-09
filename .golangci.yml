@@ -10,6 +10,7 @@ linters:
     - misspell
     - nolintlint # //nolint directives must name a linter and say why
     - predeclared # don't shadow builtins like len or error
+    - revive # exported symbols and packages must be documented
     - unconvert
     - usestdlibvars
   settings:
@@ -22,6 +23,10 @@ linters:
     lll:
       line-length: 120
       tab-width: 4
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
     nolintlint:
       require-explanation: true
       require-specific: true

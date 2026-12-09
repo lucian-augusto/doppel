@@ -8,20 +8,24 @@ import (
 	"fmt"
 )
 
+// Status is the state of an order.
 type Status int
 
+// Order statuses.
 const (
 	StatusPending Status = iota
 	StatusPaid
 	StatusRefunded
 )
 
+// Order is a customer order.
 type Order struct {
 	ID     string
 	Total  int
 	Status Status
 }
 
+// Payment is an amount charged or refunded for an order.
 type Payment struct {
 	OrderID string
 	Amount  int
@@ -36,12 +40,16 @@ var (
 	ErrNotPaid = errors.New("order not paid")
 )
 
+// OrderRepo stores orders.
+//
 //doppel:mock
 type OrderRepo interface {
 	Find(orderID string) (Order, error)
 	Save(order Order) error
 }
 
+// PaymentGateway moves money.
+//
 //doppel:mock
 type PaymentGateway interface {
 	Charge(payment Payment) error
@@ -50,6 +58,7 @@ type PaymentGateway interface {
 
 const maxChargeAttempts = 3
 
+// Checkout charges orders.
 type Checkout struct {
 	Repo OrderRepo
 	Pay  PaymentGateway

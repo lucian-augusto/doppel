@@ -18,6 +18,8 @@ var seq atomic.Uint64
 
 // Method is the generic engine behind one mocked method. A holds the call's
 // arguments and R its results, each packed into a struct by generated code.
+//
+// For generated code: tests don't use it directly.
 type Method[A, R any] struct {
 	base    *Base
 	name    string
@@ -43,6 +45,8 @@ type invocation[A any] struct {
 // NewMethod creates the engine for method name of the mock owning b.
 // params names the method's parameters (for failure messages) and flatten
 // turns an argument struct into one value per parameter.
+//
+// For generated code: tests don't use it directly.
 func NewMethod[A, R any](b *Base, name string, params []string, flatten func(A) []any) *Method[A, R] {
 	m := &Method[A, R]{base: b, name: name, params: params, flatten: flatten}
 	b.addMethod(m)
@@ -66,7 +70,10 @@ func (m *Method[A, R]) T() testing.TB { return m.base.t }
 func (m *Method[A, R]) fullName() string { return m.base.name + "." + m.name }
 
 // Call is a stub: an expectation on a method's arguments, with the answer
-// to give and how many times it may be used.
+// to give and how many times it may be used. Generated mocks wrap it in a
+// typed stub, such as MockOrderRepoFindCall.
+//
+// For generated code: tests don't use it directly.
 type Call[A, R any] struct {
 	method   *Method[A, R]
 	matchers []ArgMatcher

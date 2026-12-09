@@ -35,20 +35,26 @@ func NewFake(t testing.TB, start time.Time) *Fake {
 	return f
 }
 
+// Now returns the fake current time.
 func (f *Fake) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.now
 }
 
+// Since returns the fake time elapsed since t.
 func (f *Fake) Since(t time.Time) time.Duration { return f.Now().Sub(t) }
+
+// Until returns the fake time until t.
 func (f *Fake) Until(t time.Time) time.Duration { return t.Sub(f.Now()) }
 
 // Sleep blocks until the clock is advanced by d.
 func (f *Fake) Sleep(d time.Duration) { <-f.NewTimer(d).C() }
 
+// After returns a channel that receives the time once the clock is advanced by d.
 func (f *Fake) After(d time.Duration) <-chan time.Time { return f.NewTimer(d).C() }
 
+// NewTimer returns a Timer that fires once the clock is advanced by d.
 func (f *Fake) NewTimer(d time.Duration) Timer {
 	ft := &fakeTimer{f: f, ch: make(chan time.Time, 1)}
 	f.mu.Lock()
