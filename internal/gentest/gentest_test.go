@@ -184,3 +184,30 @@ func TestCollidingParameterNames(t *testing.T) {
 		t.Errorf("args = %+v", args)
 	}
 }
+
+func TestParametersNamedLikeBuiltins(t *testing.T) {
+	b := NewMockBuiltins(t)
+	b.When().Log(3, "n")
+	b.When().Log(1, "n", "a", 2)
+	b.When().WrapMatching(mock.Any[error](), mock.Eq[any](7)).Return(io.EOF)
+
+	b.Log(3, "n")
+	b.Log(1, "n", "a", 2)
+	if err := b.Wrap(errors.New("x"), 7); !errors.Is(err, io.EOF) {
+		t.Errorf("Wrap = %v, want io.EOF", err)
+	}
+	if got := b.Calls().Log()[1]; got.Len != 1 || got.Nil != "n" || len(got.Args) != 2 {
+		t.Errorf("Log call = %+v", got)
+	}
+}
+
+func TestParameterNamedLikeTypeParameter(t *testing.T) {
+	b := NewMockBox[int](t)
+	b.When().Get("k").Return(7)
+	if got := b.Get("k"); got != 7 {
+		t.Errorf("Get = %d, want 7", got)
+	}
+	if got := b.Calls().Get()[0].K; got != "k" {
+		t.Errorf("recorded K = %q", got)
+	}
+}

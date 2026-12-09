@@ -13,7 +13,12 @@ import (
 // TestCheckedInMocksAreUpToDate fails when a generated file in the repo no
 // longer matches what the generator produces. Fix it with `go generate ./...`.
 func TestCheckedInMocksAreUpToDate(t *testing.T) {
-	for _, dir := range []string{"../gentest", "../../examples/checkout", "../../examples/backoff"} {
+	for _, dir := range []string{
+		"../gentest",
+		"../gentest/clash",
+		"../../examples/checkout",
+		"../../examples/backoff",
+	} {
 		t.Run(dir, func(t *testing.T) {
 			files, err := Generate(Config{Dir: dir})
 			if err != nil {
@@ -34,11 +39,11 @@ func TestCheckedInMocksAreUpToDate(t *testing.T) {
 }
 
 func TestSelectByName(t *testing.T) {
-	files, err := Generate(Config{Dir: "../gentest", Interfaces: []string{"Logger"}, Output: "x_test.go"})
+	files, err := Generate(Config{Dir: "testdata/selection", Interfaces: []string{"Plain"}, Output: "x_test.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(files[0].Mocks, ","); got != "MockLogger" {
+	if got := strings.Join(files[0].Mocks, ","); got != "MockPlain" {
 		t.Errorf("mocks = %s", got)
 	}
 	if filepath.Base(files[0].Path) != "x_test.go" {
@@ -340,5 +345,98 @@ func TestReportsEveryUnusableDeclaration(t *testing.T) {
 				t.Errorf("-i %v: err = %v, want it to contain %q", ifaces, err, want)
 			}
 		}
+	}
+}
+
+// Generated names that clash with each other or with the package's own
+// names are reported, instead of producing a file that doesn't compile.
+func TestGeneratedNameCollisions(t *testing.T) {
+	tests := []struct{ dir, want string }{
+		{"suffix", "interfaces Store and StoreWhen both generate MockStoreWhen"},
+		{"case", "interfaces repo and Repo both generate MockRepo"},
+		{"declared", "Store: its mock's name MockStore is already declared in a.go; rename it or the interface"},
+		{"handwritten", "Store: its mock's name MockStore is already declared in mock_test.go; rename it or"},
+		{"regenerated", "MockStore is already declared in old_mocks_test.go, a generated file: delete it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			_, err := Generate(Config{Dir: "testdata/names/" + tt.dir})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// Mocks are test-only: a non-test output would put them, and the testing
+// package, in the production build, and once stale it would stop the
+// package from loading, so it could never be regenerated.
+func TestOutputMustBeATestFile(t *testing.T) {
+	for _, output := range []string{"mocks.go", "mocks_test.txt", "dir/mocks_test.go", "_test.go"} {
+		_, err := Generate(Config{Dir: "testdata/selection", Output: output})
+		want := "output " + output + " must be the name of a _test.go file"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Output %q: err = %v, want it to contain %q", output, err, want)
+		}
+	}
+
+	// Only some builds include a file with an OS or architecture suffix.
+	for _, output := range []string{"mocks_linux_test.go", "mocks_arm64_test.go", "mocks_windows_amd64_test.go"} {
+		_, err := Generate(Config{Dir: "testdata/selection", Output: output})
+		want := "output " + output + " has an OS or architecture suffix"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Output %q: err = %v, want it to contain %q", output, err, want)
+		}
+	}
+	if _, err := Generate(Config{Dir: "testdata/selection", Output: "mocks_unix_test.go"}); err != nil {
+		t.Errorf("Output mocks_unix_test.go (unix is not a file name suffix): %v", err)
+	}
+}
+
+// The output file is about to be replaced, so its names don't count, even
+// when the current build leaves it out.
+func TestOutputLeftOutOfTheBuildIsReplaced(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/taggedoutput"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockStore" {
+		t.Errorf("mocks = %s, want MockStore", got)
+	}
+}
+
+// A type parameter named like a name the generated code uses would be
+// shadowed by it, or shadow it, so it is reported instead.
+func TestTypeParameterNamedLikeGeneratedCode(t *testing.T) {
+	tests := []struct{ dir, want string }{
+		{"local", "local.Box: type parameter t has the same name as a variable in the generated code; rename it"},
+		{"result", "result.Box: type parameter r0 has the same name as a variable in the generated code; rename it"},
+		{"builtin", "builtin.Box: type parameter int has the same name as a built-in in the generated code; rename it"},
+		{
+			"generated",
+			"generated.Box: type parameter MockBox has the same name as a type in the generated code; rename it",
+		},
+		{
+			"import",
+			"import.Box: type parameter mock has the same name as an import in the generated code; rename it",
+		},
+	}
+	for _, tt := range tests {
+		_, err := Generate(Config{Dir: "testdata/typeparams/" + tt.dir})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", tt.dir, err, tt.want)
+		}
+	}
+}
+
+// Names declared in files the current build leaves out count too, so the
+// generated file compiles in every build, whichever OS generated it.
+func TestNamesInFilesTheBuildLeavesOut(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/ignoredname"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `doppelmock "github.com/lucian-augusto/doppel/mock"`; !strings.Contains(string(files[0].Content), want) {
+		t.Errorf("the mock package is not imported as doppelmock:\n%s", files[0].Content)
 	}
 }

@@ -68,6 +68,9 @@ func Generate(cfg Config) ([]File, error) {
 	if cfg.Output == "" {
 		cfg.Output = DefaultOutput
 	}
+	if err := checkOutput(cfg.Output); err != nil {
+		return nil, err
+	}
 	pkgs, err := packages.Load(&packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax | packages.NeedModule,
 		Dir:  cfg.Dir,
@@ -139,6 +142,22 @@ func Generate(cfg Config) ([]File, error) {
 			strings.Join(cfg.Patterns, " "), Directive)
 	}
 	return files, nil
+}
+
+// checkOutput fails unless output names a _test.go file that the go tool
+// builds on every platform. Mocks are test-only: in a non-test file they would be part of the
+// production build, and once stale they would stop the package from
+// loading, so they could never be regenerated.
+func checkOutput(output string) error {
+	if filepath.Base(output) != output || !strings.HasSuffix(output, "_test.go") ||
+		strings.HasPrefix(output, "_") || strings.HasPrefix(output, ".") {
+		return fmt.Errorf("output %s must be the name of a _test.go file, such as %s", output, DefaultOutput)
+	}
+	if platformNamed(output) {
+		return fmt.Errorf("output %s has an OS or architecture suffix, so only some builds would include it; "+
+			"use a name without one, such as %s", output, DefaultOutput)
+	}
+	return nil
 }
 
 // selectInterfaces returns the names to mock in p, in source order. Files
@@ -374,8 +393,16 @@ func hasDirective(doc *ast.CommentGroup) bool {
 // ---------------------------------------------------------------------------
 // Model
 
+// pkgNames are the names the generated file imports its fixed packages
+// under: usually mock, time and testing, but an alias when the package
+// already declares one of those names.
+type pkgNames struct {
+	Mock, Time, Testing string
+}
+
 type fileData struct {
 	Package string
+	Pkg     pkgNames
 	Std     []importData // standard library imports
 	Imports []importData // all other imports
 	Mocks   []mockData
@@ -390,12 +417,14 @@ type importData struct {
 }
 
 type mockData struct {
-	Name       string // MockOrderRepo
-	Lower      string // mockOrderRepo
-	Iface      string // OrderRepo
-	TParams    string // "[K comparable, V any]" or ""
-	TArgs      string // "[K, V]" or ""
-	Self       string // the mock type as used: "MockStore[K, V]"
+	Pkg        pkgNames
+	Name       string   // MockOrderRepo
+	Lower      string   // mockOrderRepo
+	Iface      string   // OrderRepo
+	TParams    string   // "[K comparable, V any]" or ""
+	TArgs      string   // "[K, V]" or ""
+	TNames     []string // the type parameters' names: K, V
+	Self       string   // the mock type as used: "MockStore[K, V]"
 	WhenName   string
 	VerifyName string
 	CallsName  string
@@ -438,37 +467,63 @@ type paramData struct {
 type builder struct {
 	pkg     *types.Package
 	imports map[string]string // path -> alias
-	used    map[string]string // alias -> path
+	used    map[string]string // name -> import path, or declaredHere
 }
 
+// declaredHere marks, in builder.used, a name the package itself declares.
+const declaredHere = "(declared in the package)"
+
 func generatePackage(p *packages.Package, names []string, output string) (File, error) {
-	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{
-		"testing": "testing",
-		"time":    "time",
-		"mock":    mockImportPath,
-	}}
-	data := fileData{Package: p.Name}
+	declared, err := declaredNames(p, output)
+	if err != nil {
+		return File{}, err
+	}
+	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{}}
+	for n := range declared {
+		b.used[n] = declaredHere
+	}
+	importAs := func(name, path string) string {
+		alias := name
+		if b.used[alias] != "" {
+			alias = uniqueName("doppel"+name, func(s string) bool { return b.used[s] != "" })
+		}
+		b.used[alias] = path
+		b.imports[path] = alias
+		return alias
+	}
+	pkg := pkgNames{
+		Mock:    importAs("mock", mockImportPath),
+		Time:    importAs("time", "time"),
+		Testing: importAs("testing", "testing"),
+	}
+
+	data := fileData{Package: p.Name, Pkg: pkg}
 	for _, n := range names {
 		m, err := b.mock(n)
 		if err != nil {
 			return File{}, fmt.Errorf("%s.%s: %w", p.PkgPath, n, err)
 		}
+		m.Pkg = pkg
 		data.Mocks = append(data.Mocks, m)
 		if m.TParams == "" {
 			data.Registered = append(data.Registered, m)
 		}
 	}
+	if err := checkGeneratedNames(p, data.Mocks, declared); err != nil {
+		return File{}, err
+	}
+	if err := b.checkTypeParams(p, data.Mocks); err != nil {
+		return File{}, err
+	}
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {
 		for j := range data.Mocks[i].Methods {
-			b.nameParams(&data.Mocks[i].Methods[j])
+			b.nameParams(&data.Mocks[i].Methods[j], data.Mocks[i].TNames)
 		}
 	}
 
-	all := map[string]string{"testing": "testing", "time": "time", mockImportPath: "mock"}
-	maps.Copy(all, b.imports)
-	for _, ip := range slices.Sorted(maps.Keys(all)) {
-		alias := all[ip]
+	for _, ip := range slices.Sorted(maps.Keys(b.imports)) {
+		alias := b.imports[ip]
 		if alias == path.Base(ip) {
 			alias = ""
 		}
@@ -539,6 +594,7 @@ func (b *builder) mock(name string) (mockData, error) {
 			decl = append(decl, tp.Obj().Name()+" "+b.typeString(tp.Constraint()))
 			args = append(args, tp.Obj().Name())
 		}
+		m.TNames = args
 		m.TParams = "[" + strings.Join(decl, ", ") + "]"
 		m.TArgs = "[" + strings.Join(args, ", ") + "]"
 	}
@@ -649,14 +705,27 @@ func isContext(t types.Type) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
 }
 
-// reserved are identifiers the generated code uses inside mock methods.
-var reserved = map[string]bool{
-	"m": true, "w": true, "v": true, "c": true, "r": true, "a": true, "fn": true,
-	"mock": true, "testing": true,
-}
+// reserved are identifiers the generated code uses inside mock methods:
+// its own locals, and every built-in name (len, nil, any...), so a
+// parameter never shadows one.
+var reserved = func() map[string]bool {
+	r := map[string]bool{
+		"m": true, "w": true, "v": true, "c": true, "r": true, "a": true, "fn": true,
+		"mock": true, "testing": true,
+	}
+	for _, name := range types.Universe.Names() {
+		r[name] = true
+	}
+	return r
+}()
 
-func (b *builder) nameParams(md *methodData) {
+// nameParams chooses the parameter names used in generated signatures,
+// avoiding the mock's type parameters, imports and reserved names.
+func (b *builder) nameParams(md *methodData, typeParams []string) {
 	taken := map[string]bool{}
+	for _, tp := range typeParams {
+		taken[tp] = true
+	}
 	for i := range md.Params {
 		p := &md.Params[i]
 		name := p.Name
@@ -677,17 +746,164 @@ func (b *builder) qualifier(p *types.Package) string {
 	if p == b.pkg {
 		return ""
 	}
-	if alias, ok := b.imports[p.Path()]; ok {
+	if alias, ok := b.imports[p.Path()]; ok { // including mock, time and testing
 		return alias
-	}
-	if b.used[p.Name()] == p.Path() { // an import the generated code always has, e.g. time
-		b.imports[p.Path()] = p.Name()
-		return p.Name()
 	}
 	alias := uniqueName(p.Name(), func(s string) bool { return b.used[s] != "" || reserved[s] })
 	b.imports[p.Path()] = alias
 	b.used[alias] = p.Path()
 	return alias
+}
+
+// isResultVar reports whether name is one of the r0, r1... variables the
+// generated code declares for results.
+func isResultVar(name string) bool {
+	digits, ok := strings.CutPrefix(name, "r")
+	return ok && digits != "" && strings.Trim(digits, "0123456789") == ""
+}
+
+// templateLocals are the variables the generated code declares inside
+// generic mocks' functions, where a type parameter of the same name would
+// clash with them.
+var templateLocals = map[string]bool{
+	"t": true, "opts": true, "b": true, "m": true, "w": true, "v": true, "c": true,
+	"a": true, "r": true, "fn": true, "d": true, "n": true, "err": true,
+}
+
+// checkTypeParams fails if a mock's type parameter is named like a variable,
+// a built-in, a type or an import the generated code uses.
+func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
+	for _, m := range mocks {
+		typeNames := append(generatedNames(m), m.Iface)
+		for _, tp := range m.TNames {
+			what := ""
+			switch {
+			case templateLocals[tp], isResultVar(tp):
+				what = "a variable"
+			case types.Universe.Lookup(tp) != nil:
+				what = "a built-in"
+			case slices.Contains(typeNames, tp):
+				what = "a type"
+			case b.used[tp] != "" && b.used[tp] != declaredHere:
+				what = "an import"
+			default:
+				continue
+			}
+			return fmt.Errorf("%s.%s: type parameter %s has the same name as %s in the generated code; rename it",
+				p.PkgPath, m.Iface, tp, what)
+		}
+	}
+	return nil
+}
+
+// generatedNames returns the top-level names the mock m declares.
+func generatedNames(m mockData) []string {
+	names := []string{m.Name, "New" + m.Name, m.Name + "When", m.Name + "Verify", m.Name + "Calls"}
+	for _, md := range m.Methods {
+		names = append(names, md.ArgsName, md.RetsName, md.CallName)
+	}
+	return names
+}
+
+// checkGeneratedNames fails if two mocks would declare the same top-level
+// name, or one would declare a name the package already has.
+func checkGeneratedNames(p *packages.Package, mocks []mockData, declared map[string]string) error {
+	owner := map[string]string{} // generated name -> interface
+	for _, m := range mocks {
+		for _, n := range generatedNames(m) {
+			if where, ok := declared[n]; ok {
+				if file, ok := strings.CutSuffix(where, generatedMark); ok {
+					return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s, a generated file: "+
+						"delete it, or generate %s into it again", p.PkgPath, m.Iface, n, file, m.Iface)
+				}
+				return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s; rename it or the interface",
+					p.PkgPath, m.Iface, n, where)
+			}
+			if other, ok := owner[n]; ok && other != m.Iface {
+				return fmt.Errorf("%s: interfaces %s and %s both generate %s; rename one of them",
+					p.PkgPath, other, m.Iface, n)
+			}
+			owner[n] = m.Iface
+		}
+	}
+	return nil
+}
+
+// generatedMark ends the file name declaredNames gives for a name declared
+// in a generated file.
+const generatedMark = " (generated)"
+
+// declaredNames returns the package-level names of p, with the base name of
+// the file declaring each. It includes those declared in p's _test.go files
+// (other than output), which share the generated file's scope, and in files
+// the current build leaves out but others include: neither is part of p's
+// type information.
+func declaredNames(p *packages.Package, output string) (map[string]string, error) {
+	names := map[string]string{}
+	for _, n := range p.Types.Scope().Names() {
+		pos := p.Fset.PositionFor(p.Types.Scope().Lookup(n).Pos(), false)
+		names[n] = "package " + p.Name
+		if pos.Filename != "" {
+			names[n] = filepath.Base(pos.Filename)
+		}
+	}
+	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
+	if len(files) == 0 {
+		return names, nil
+	}
+	dir := filepath.Dir(files[0])
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+	}
+	// The package's test files, and the files the current build leaves out,
+	// which other builds include.
+	others := slices.Clone(p.IgnoredFiles)
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), "_test.go") && e.Name() != output {
+			others = append(others, filepath.Join(dir, e.Name()))
+		}
+	}
+	fset := token.NewFileSet()
+	for _, name := range others {
+		if filepath.Ext(name) != ".go" || filepath.Base(name) == output { // output is about to be replaced
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil || f.Name.Name != p.Name || needsIgnoreTag(f) {
+			continue // broken, another package (an external test or a helper script), or never built
+		}
+		where := filepath.Base(name)
+		if ast.IsGenerated(f) {
+			where += generatedMark
+		}
+		addTopLevelNames(names, f, where)
+	}
+	return names, nil
+}
+
+// addTopLevelNames records the package-level names f declares, as declared
+// in the file where.
+func addTopLevelNames(names map[string]string, f *ast.File, where string) {
+	for _, d := range f.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				names[d.Name.Name] = where
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch spec := spec.(type) {
+				case *ast.TypeSpec:
+					names[spec.Name.Name] = where
+				case *ast.ValueSpec:
+					for _, n := range spec.Names {
+						names[n.Name] = where
+					}
+				}
+			}
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -737,11 +953,12 @@ var funcs = template.FuncMap{
 		}
 		return strings.Join(parts, ", ")
 	},
-	// matchSig renders "a mock.Matcher[string], opts mock.Matcher[[]Option]".
-	"matchSig": func(ps []paramData) string {
+	// matchSig renders "a mock.Matcher[string], opts mock.Matcher[[]Option]",
+	// with the name the mock package is imported under.
+	"matchSig": func(mockPkg string, ps []paramData) string {
 		parts := make([]string, len(ps))
 		for i, p := range ps {
-			parts[i] = p.Name + " mock.Matcher[" + p.FieldType + "]"
+			parts[i] = p.Name + " " + mockPkg + ".Matcher[" + p.FieldType + "]"
 		}
 		return strings.Join(parts, ", ")
 	},
@@ -816,18 +1033,18 @@ var funcs = template.FuncMap{
 		return strings.Join(parts, ", ")
 	},
 	// values renders "mock.Value(orderID), mock.Value(opts)".
-	"values": func(ps []paramData) string {
+	"values": func(mockPkg string, ps []paramData) string {
 		parts := make([]string, len(ps))
 		for i, p := range ps {
-			parts[i] = "mock.Value(" + p.Name + ")"
+			parts[i] = mockPkg + ".Value(" + p.Name + ")"
 		}
 		return strings.Join(parts, ", ")
 	},
 	// argOfs renders "mock.ArgOf(orderID), mock.ArgOf(opts)".
-	"argOfs": func(ps []paramData) string {
+	"argOfs": func(mockPkg string, ps []paramData) string {
 		parts := make([]string, len(ps))
 		for i, p := range ps {
-			parts[i] = "mock.ArgOf(" + p.Name + ")"
+			parts[i] = mockPkg + ".ArgOf(" + p.Name + ")"
 		}
 		return strings.Join(parts, ", ")
 	},

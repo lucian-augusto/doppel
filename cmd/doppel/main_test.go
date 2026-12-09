@@ -87,7 +87,15 @@ func TestUsageErrors(t *testing.T) {
 func TestGenerationErrors(t *testing.T) {
 	module(t)
 
-	code, _, errOut := runCLI("gen", "-i", "Missing")
+	code, _, errOut := runCLI("gen", "-o", "mocks.go")
+	if code != 1 || !strings.Contains(errOut, "doppel: output mocks.go must be the name of a _test.go file") {
+		t.Errorf("non-test output: code %d, stderr %q", code, errOut)
+	}
+	if _, err := os.Stat("mocks.go"); err == nil {
+		t.Error("mocks.go was written")
+	}
+
+	code, _, errOut = runCLI("gen", "-i", "Missing")
 	if code != 1 || !strings.Contains(errOut, "doppel: interface Missing not found") {
 		t.Errorf("unknown interface: code %d, stderr %q", code, errOut)
 	}

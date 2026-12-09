@@ -64,6 +64,22 @@ type Collide interface {
 	Mix(a string, A int, a_ bool, A_ float64) string
 }
 
+// Builtins has parameters named like Go's built-in identifiers, which the
+// generated code itself uses (len, nil, any).
+//
+//doppel:mock
+type Builtins interface {
+	Log(len int, nil string, args ...any) //nolint:predeclared // the names under test
+	Wrap(error error, any any) error      //nolint:predeclared // the names under test
+}
+
+// Box has a parameter named like its type parameter.
+//
+//doppel:mock
+type Box[K any] interface {
+	Get(K string) K
+}
+
 // clock is unexported, has an unexported method, and a method whose
 // lower-cased name is a Go keyword.
 //

@@ -1339,6 +1339,341 @@ func (c MockCollideCalls) Mix() []MockCollideMixArgs {
 	return c.m.mix.Calls()
 }
 
+// MockBuiltins is a strict mock of Builtins. Stub calls with When(),
+// check them afterwards with Verify() and read them with Calls().
+type MockBuiltins struct {
+	log  *mock.Method[MockBuiltinsLogArgs, mockBuiltinsLogRets]
+	wrap *mock.Method[MockBuiltinsWrapArgs, mockBuiltinsWrapRets]
+}
+
+// MockBuiltinsLogArgs holds the arguments of one Log call.
+type MockBuiltinsLogArgs struct {
+	Len  int
+	Nil  string
+	Args []any
+}
+
+type mockBuiltinsLogRets struct {
+}
+
+// MockBuiltinsWrapArgs holds the arguments of one Wrap call.
+type MockBuiltinsWrapArgs struct {
+	Error error
+	Any   any
+}
+
+type mockBuiltinsWrapRets struct {
+	R0 error
+}
+
+// NewMockBuiltins creates a MockBuiltins whose expectations are checked when t ends.
+func NewMockBuiltins(t testing.TB, opts ...mock.Option) *MockBuiltins {
+	t.Helper()
+	var _ Builtins = (*MockBuiltins)(nil)
+	b := mock.NewBase(t, "MockBuiltins", opts...)
+	return &MockBuiltins{
+		log: mock.NewMethod[MockBuiltinsLogArgs, mockBuiltinsLogRets](b, "Log", []string{"len", "nil", "args"},
+			func(a MockBuiltinsLogArgs) []any { return []any{a.Len, a.Nil, a.Args} }),
+		wrap: mock.NewMethod[MockBuiltinsWrapArgs, mockBuiltinsWrapRets](b, "Wrap", []string{"error", "any"},
+			func(a MockBuiltinsWrapArgs) []any { return []any{a.Error, a.Any} }),
+	}
+}
+
+func (m *MockBuiltins) Log(p0 int, p1 string, args ...any) {
+	m.log.T().Helper()
+	if len(args) == 0 {
+		args = nil
+	}
+	m.log.Invoke(MockBuiltinsLogArgs{Len: p0, Nil: p1, Args: args})
+}
+
+func (m *MockBuiltins) Wrap(p0 error, p1 any) error {
+	m.wrap.T().Helper()
+	r := m.wrap.Invoke(MockBuiltinsWrapArgs{Error: p0, Any: p1})
+	return r.R0
+}
+
+// When starts a stub: m.When().Method(args).Return(results).
+func (m *MockBuiltins) When() MockBuiltinsWhen { return MockBuiltinsWhen{m} }
+
+// MockBuiltinsWhen registers stubs for MockBuiltins.
+type MockBuiltinsWhen struct{ m *MockBuiltins }
+
+// Log stubs calls to Log with exactly these arguments.
+func (w MockBuiltinsWhen) Log(p0 int, p1 string, args ...any) *MockBuiltinsLogCall {
+	if len(args) == 0 {
+		args = nil
+	}
+	return &MockBuiltinsLogCall{w.m.log.Expect(mock.Value(p0), mock.Value(p1), mock.Value(args))}
+}
+
+// LogMatching stubs calls to Log whose arguments satisfy the matchers.
+func (w MockBuiltinsWhen) LogMatching(p0 mock.Matcher[int], p1 mock.Matcher[string], args mock.Matcher[[]any]) *MockBuiltinsLogCall {
+	return &MockBuiltinsLogCall{w.m.log.Expect(mock.ArgOf(p0), mock.ArgOf(p1), mock.ArgOf(args))}
+}
+
+// MockBuiltinsLogCall configures a stub of Log.
+type MockBuiltinsLogCall struct {
+	c *mock.Call[MockBuiltinsLogArgs, mockBuiltinsLogRets]
+}
+
+// Do makes the stub answer by calling fn with the call's arguments.
+func (c *MockBuiltinsLogCall) Do(fn func(p0 int, p1 string, args ...any)) *MockBuiltinsLogCall {
+	c.c.Do(func(a MockBuiltinsLogArgs) mockBuiltinsLogRets {
+		fn(a.Len, a.Nil, a.Args...)
+		return mockBuiltinsLogRets{}
+	})
+	return c
+}
+
+// Times requires exactly n calls; later calls fall through to the next stub.
+func (c *MockBuiltinsLogCall) Times(n int) *MockBuiltinsLogCall {
+	c.c.Times(n)
+	return c
+}
+
+// Once requires exactly one call.
+func (c *MockBuiltinsLogCall) Once() *MockBuiltinsLogCall {
+	c.c.Once()
+	return c
+}
+
+// AnyTimes allows any number of calls, including none.
+func (c *MockBuiltinsLogCall) AnyTimes() *MockBuiltinsLogCall {
+	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockBuiltinsLogCall) Delay(d time.Duration) *MockBuiltinsLogCall {
+	c.c.Delay(d)
+	return c
+}
+
+// Wrap stubs calls to Wrap with exactly these arguments.
+func (w MockBuiltinsWhen) Wrap(p0 error, p1 any) *MockBuiltinsWrapCall {
+	return &MockBuiltinsWrapCall{w.m.wrap.Expect(mock.Value(p0), mock.Value(p1))}
+}
+
+// WrapMatching stubs calls to Wrap whose arguments satisfy the matchers.
+func (w MockBuiltinsWhen) WrapMatching(p0 mock.Matcher[error], p1 mock.Matcher[any]) *MockBuiltinsWrapCall {
+	return &MockBuiltinsWrapCall{w.m.wrap.Expect(mock.ArgOf(p0), mock.ArgOf(p1))}
+}
+
+// MockBuiltinsWrapCall configures a stub of Wrap.
+type MockBuiltinsWrapCall struct {
+	c *mock.Call[MockBuiltinsWrapArgs, mockBuiltinsWrapRets]
+}
+
+// Return sets the results the stub answers with.
+func (c *MockBuiltinsWrapCall) Return(r0 error) *MockBuiltinsWrapCall {
+	c.c.Return(mockBuiltinsWrapRets{r0})
+	return c
+}
+
+// Do makes the stub answer by calling fn with the call's arguments.
+func (c *MockBuiltinsWrapCall) Do(fn func(p0 error, p1 any) error) *MockBuiltinsWrapCall {
+	c.c.Do(func(a MockBuiltinsWrapArgs) mockBuiltinsWrapRets {
+		r0 := fn(a.Error, a.Any)
+		return mockBuiltinsWrapRets{r0}
+	})
+	return c
+}
+
+// Times requires exactly n calls; later calls fall through to the next stub.
+func (c *MockBuiltinsWrapCall) Times(n int) *MockBuiltinsWrapCall {
+	c.c.Times(n)
+	return c
+}
+
+// Once requires exactly one call.
+func (c *MockBuiltinsWrapCall) Once() *MockBuiltinsWrapCall {
+	c.c.Once()
+	return c
+}
+
+// AnyTimes allows any number of calls, including none.
+func (c *MockBuiltinsWrapCall) AnyTimes() *MockBuiltinsWrapCall {
+	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockBuiltinsWrapCall) Delay(d time.Duration) *MockBuiltinsWrapCall {
+	c.c.Delay(d)
+	return c
+}
+
+// Verify checks calls already received: m.Verify().Method(args).Once().
+func (m *MockBuiltins) Verify() MockBuiltinsVerify { return MockBuiltinsVerify{m} }
+
+// MockBuiltinsVerify checks the calls MockBuiltins received.
+type MockBuiltinsVerify struct{ m *MockBuiltins }
+
+// Log checks calls to Log with exactly these arguments.
+func (v MockBuiltinsVerify) Log(p0 int, p1 string, args ...any) *mock.Verification {
+	if len(args) == 0 {
+		args = nil
+	}
+	return v.m.log.Verify(mock.Value(p0), mock.Value(p1), mock.Value(args))
+}
+
+// LogMatching checks calls to Log whose arguments satisfy the matchers.
+func (v MockBuiltinsVerify) LogMatching(p0 mock.Matcher[int], p1 mock.Matcher[string], args mock.Matcher[[]any]) *mock.Verification {
+	return v.m.log.Verify(mock.ArgOf(p0), mock.ArgOf(p1), mock.ArgOf(args))
+}
+
+// Wrap checks calls to Wrap with exactly these arguments.
+func (v MockBuiltinsVerify) Wrap(p0 error, p1 any) *mock.Verification {
+	return v.m.wrap.Verify(mock.Value(p0), mock.Value(p1))
+}
+
+// WrapMatching checks calls to Wrap whose arguments satisfy the matchers.
+func (v MockBuiltinsVerify) WrapMatching(p0 mock.Matcher[error], p1 mock.Matcher[any]) *mock.Verification {
+	return v.m.wrap.Verify(mock.ArgOf(p0), mock.ArgOf(p1))
+}
+
+// Calls returns the typed arguments of every call received.
+func (m *MockBuiltins) Calls() MockBuiltinsCalls { return MockBuiltinsCalls{m} }
+
+// MockBuiltinsCalls gives typed access to the calls MockBuiltins received.
+type MockBuiltinsCalls struct{ m *MockBuiltins }
+
+// Log returns the arguments of every Log call, in order.
+func (c MockBuiltinsCalls) Log() []MockBuiltinsLogArgs {
+	return c.m.log.Calls()
+}
+
+// Wrap returns the arguments of every Wrap call, in order.
+func (c MockBuiltinsCalls) Wrap() []MockBuiltinsWrapArgs {
+	return c.m.wrap.Calls()
+}
+
+// MockBox is a strict mock of Box. Stub calls with When(),
+// check them afterwards with Verify() and read them with Calls().
+type MockBox[K any] struct {
+	get *mock.Method[MockBoxGetArgs[K], mockBoxGetRets[K]]
+}
+
+// MockBoxGetArgs holds the arguments of one Get call.
+type MockBoxGetArgs[K any] struct {
+	K string
+}
+
+type mockBoxGetRets[K any] struct {
+	R0 K
+}
+
+// NewMockBox creates a MockBox whose expectations are checked when t ends.
+func NewMockBox[K any](t testing.TB, opts ...mock.Option) *MockBox[K] {
+	t.Helper()
+	var _ Box[K] = (*MockBox[K])(nil)
+	b := mock.NewBase(t, "MockBox", opts...)
+	return &MockBox[K]{
+		get: mock.NewMethod[MockBoxGetArgs[K], mockBoxGetRets[K]](b, "Get", []string{"K"},
+			func(a MockBoxGetArgs[K]) []any { return []any{a.K} }),
+	}
+}
+
+func (m *MockBox[K]) Get(p0 string) K {
+	m.get.T().Helper()
+	r := m.get.Invoke(MockBoxGetArgs[K]{K: p0})
+	return r.R0
+}
+
+// When starts a stub: m.When().Method(args).Return(results).
+func (m *MockBox[K]) When() MockBoxWhen[K] { return MockBoxWhen[K]{m} }
+
+// MockBoxWhen registers stubs for MockBox.
+type MockBoxWhen[K any] struct{ m *MockBox[K] }
+
+// Get stubs calls to Get with exactly these arguments.
+func (w MockBoxWhen[K]) Get(p0 string) *MockBoxGetCall[K] {
+	return &MockBoxGetCall[K]{w.m.get.Expect(mock.Value(p0))}
+}
+
+// GetMatching stubs calls to Get whose arguments satisfy the matchers.
+func (w MockBoxWhen[K]) GetMatching(p0 mock.Matcher[string]) *MockBoxGetCall[K] {
+	return &MockBoxGetCall[K]{w.m.get.Expect(mock.ArgOf(p0))}
+}
+
+// MockBoxGetCall configures a stub of Get.
+type MockBoxGetCall[K any] struct {
+	c *mock.Call[MockBoxGetArgs[K], mockBoxGetRets[K]]
+}
+
+// Return sets the results the stub answers with.
+func (c *MockBoxGetCall[K]) Return(r0 K) *MockBoxGetCall[K] {
+	c.c.Return(mockBoxGetRets[K]{r0})
+	return c
+}
+
+// Do makes the stub answer by calling fn with the call's arguments.
+func (c *MockBoxGetCall[K]) Do(fn func(p0 string) K) *MockBoxGetCall[K] {
+	c.c.Do(func(a MockBoxGetArgs[K]) mockBoxGetRets[K] {
+		r0 := fn(a.K)
+		return mockBoxGetRets[K]{r0}
+	})
+	return c
+}
+
+// Times requires exactly n calls; later calls fall through to the next stub.
+func (c *MockBoxGetCall[K]) Times(n int) *MockBoxGetCall[K] {
+	c.c.Times(n)
+	return c
+}
+
+// Once requires exactly one call.
+func (c *MockBoxGetCall[K]) Once() *MockBoxGetCall[K] {
+	c.c.Once()
+	return c
+}
+
+// AnyTimes allows any number of calls, including none.
+func (c *MockBoxGetCall[K]) AnyTimes() *MockBoxGetCall[K] {
+	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockBoxGetCall[K]) Delay(d time.Duration) *MockBoxGetCall[K] {
+	c.c.Delay(d)
+	return c
+}
+
+// Verify checks calls already received: m.Verify().Method(args).Once().
+func (m *MockBox[K]) Verify() MockBoxVerify[K] { return MockBoxVerify[K]{m} }
+
+// MockBoxVerify checks the calls MockBox received.
+type MockBoxVerify[K any] struct{ m *MockBox[K] }
+
+// Get checks calls to Get with exactly these arguments.
+func (v MockBoxVerify[K]) Get(p0 string) *mock.Verification {
+	return v.m.get.Verify(mock.Value(p0))
+}
+
+// GetMatching checks calls to Get whose arguments satisfy the matchers.
+func (v MockBoxVerify[K]) GetMatching(p0 mock.Matcher[string]) *mock.Verification {
+	return v.m.get.Verify(mock.ArgOf(p0))
+}
+
+// Calls returns the typed arguments of every call received.
+func (m *MockBox[K]) Calls() MockBoxCalls[K] { return MockBoxCalls[K]{m} }
+
+// MockBoxCalls gives typed access to the calls MockBox received.
+type MockBoxCalls[K any] struct{ m *MockBox[K] }
+
+// Get returns the arguments of every Get call, in order.
+func (c MockBoxCalls[K]) Get() []MockBoxGetArgs[K] {
+	return c.m.get.Calls()
+}
+
 // MockClock is a strict mock of clock. Stub calls with When(),
 // check them afterwards with Verify() and read them with Calls().
 type MockClock struct {
@@ -1534,5 +1869,6 @@ func init() {
 	mock.Register[Weird](NewMockWeird)
 	mock.Register[Scheduler](NewMockScheduler)
 	mock.Register[Collide](NewMockCollide)
+	mock.Register[Builtins](NewMockBuiltins)
 	mock.Register[clock](NewMockClock)
 }
