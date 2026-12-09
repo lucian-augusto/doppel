@@ -15,8 +15,11 @@ The first release. Requires Go 1.26 or newer.
   mocks for interfaces marked with `//doppel:mock` or named with `-i`, into
   `doppel_mocks_test.go`. Handles generic interfaces, variadic methods, embedded
   interfaces (including ones from other packages), unnamed parameters and
-  unexported interfaces. Reports an error for interfaces declared in test files or
-  in files with build constraints.
+  unexported interfaces. Reports an error, instead of generating mocks that don't
+  compile everywhere, for interfaces declared in `_test.go` files, in files with an
+  OS or architecture suffix (`repo_linux.go`), or behind a build constraint that some
+  builds don't meet (`//go:build !purego`; `//go:build go1.22` is fine when the
+  module's `go` line already meets it).
 - **Mocks** (`mock` package): strict by default, with unexpected calls and unused
   stubs checked automatically when the test ends, or `mock.Lenient()`.
   - Stubbing with exact values or matchers (`Eq`, `Any`, `That`, `Not`), and answers

@@ -284,3 +284,45 @@ func TestPatternCharactersInDirectoryNames(t *testing.T) {
 		}
 	}
 }
+
+// Constraints every build meets don't stop generation; others do.
+func TestConstraintsEveryBuildMeets(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/goversion"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockEither,MockVersioned" {
+		t.Errorf("mocks = %s, want MockEither,MockVersioned (file order)", got)
+	}
+
+	_, err = Generate(Config{Dir: "testdata/purego"})
+	want := "purego.Fast is declared in asm.go, a file with build constraints that not every build meets, " +
+		"so its mock would only compile in some builds"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want it to contain %q", err, want)
+	}
+}
+
+func TestLimitsBuilds(t *testing.T) {
+	for header, want := range map[string]bool{
+		"//go:build go1.22":            false, // the module needs Go 1.26
+		"//go:build go1.26":            false,
+		"//go:build go1.22 || purego":  false,
+		"//go:build purego || !purego": false,
+		"//go:build go1.27":            true, // a newer Go than the module needs
+		"//go:build !go1.22":           true,
+		"//go:build !purego":           true,
+		"//go:build linux":             true,
+		"//go:build go1.22 && linux":   true,
+		"// +build go1.22":             false,
+		"// no constraint":             false,
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", header+"\n\npackage x\n", parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := limitsBuilds(f, 26); got != want {
+			t.Errorf("limitsBuilds(%q) = %v, want %v", header, got, want)
+		}
+	}
+}

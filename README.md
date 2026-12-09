@@ -57,8 +57,15 @@ To mock an interface from another package, embed it in one of yours:
 type Transport interface{ http.RoundTripper }
 ```
 
-Interfaces must be declared in non-test files without build constraints, so the
-generated mocks compile on every platform. The generator reports an error otherwise.
+Interfaces must be declared where every build of the package includes them, so the
+generated mocks compile everywhere:
+
+- in package code, not in a `_test.go` file;
+- in a file without an OS or architecture suffix, like `repo_linux.go`;
+- in a file without a build constraint that some builds don't meet. A Go version
+  constraint your module's `go` line already meets, like `//go:build go1.22`, is fine.
+
+The generator reports an error, naming the file, otherwise.
 
 ```go
 func TestCheckout(t *testing.T) {

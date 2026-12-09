@@ -68,7 +68,7 @@ func Generate(cfg Config) ([]File, error) {
 		cfg.Output = DefaultOutput
 	}
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax | packages.NeedModule,
 		Dir:  cfg.Dir,
 	}, cfg.Patterns...)
 	if err != nil {
@@ -138,7 +138,7 @@ func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
 	for _, f := range p.Syntax {
 		// PositionFor without line directives: the file's real name, not
 		// the one a //line comment gives its code.
-		if hasBuildConstraint(f) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
+		if limitsBuilds(f, goMinor(p)) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
 			continue
 		}
 		names = append(names, interfacesIn(f, wanted)...)
@@ -188,9 +188,9 @@ func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusa
 			continue // never part of the package, like a //go:build ignore helper script
 		case strings.HasSuffix(name, "_test.go"):
 			problem = "a test file: doppel only mocks interfaces declared in package code; move it to a non-test file"
-		case hasBuildConstraint(f):
-			problem = "a file with build constraints, so its mock would only compile on some platforms; " +
-				"move it to a file without them"
+		case limitsBuilds(f, goMinor(p)):
+			problem = "a file with build constraints that not every build meets, " +
+				"so its mock would only compile in some builds; move it to a file without them"
 		case platformNamed(name):
 			problem = "a file limited to some platforms by its name, so its mock would only compile on those; " +
 				"move it to a file without an OS or architecture suffix"
@@ -222,35 +222,77 @@ func platformNamed(path string) bool {
 	return err == nil && !match
 }
 
-func hasBuildConstraint(f *ast.File) bool { return len(buildConstraints(f)) > 0 }
+// limitsBuilds reports whether some builds of the module leave f out: its
+// build constraints don't hold for every combination of their tags. Go
+// version tags up to the module's go version (go1.22 when the module needs
+// Go 1.26) hold in every build.
+func limitsBuilds(f *ast.File, goMinor int) bool {
+	_, all, ok := tryTags(f, func(tag string) (value, fixed bool) {
+		minor, isRelease := strings.CutPrefix(tag, "go1.")
+		n, err := strconv.Atoi(minor)
+		if isRelease && err == nil && n <= goMinor {
+			return true, true
+		}
+		return false, false
+	})
+	return !ok || !all
+}
 
 // needsIgnoreTag reports whether f is only built with the "ignore" tag,
 // the convention for files that are never part of a build: whether no
 // combination of its other tags satisfies its constraints.
 func needsIgnoreTag(f *ast.File) bool {
+	some, _, ok := tryTags(f, func(tag string) (value, fixed bool) { return false, tag == "ignore" })
+	return ok && !some
+}
+
+// tryTags evaluates the build constraints of f with every combination of
+// their tags, except that fixed can hold some tags at a value. It reports
+// whether some combination builds f and whether all do. ok is false when
+// there are too many tags to try every combination.
+func tryTags(f *ast.File, fixed func(tag string) (value, fixed bool)) (some, all, ok bool) {
 	exprs := buildConstraints(f)
-	var tags []string
+	var free []string
 	for _, expr := range exprs {
-		expr.Eval(func(tag string) bool {
-			if tag != "ignore" && !slices.Contains(tags, tag) {
-				tags = append(tags, tag)
+		expr.Eval(func(tag string) bool { // visits every tag: Eval doesn't short-circuit
+			if _, isFixed := fixed(tag); !isFixed && !slices.Contains(free, tag) {
+				free = append(free, tag)
 			}
 			return false
 		})
 	}
-	if len(exprs) == 0 || len(tags) > 16 {
-		return false // nothing to check, or too many tags to try every combination
+	if len(free) > 16 {
+		return false, false, false
 	}
-	for set := range 1 << len(tags) {
+	all = true
+	for set := range 1 << len(free) {
 		on := func(tag string) bool {
-			i := slices.Index(tags, tag)
-			return i >= 0 && set&(1<<i) != 0 // "ignore" stays off
+			if v, isFixed := fixed(tag); isFixed {
+				return v
+			}
+			return set&(1<<slices.Index(free, tag)) != 0
 		}
-		if !slices.ContainsFunc(exprs, func(e constraint.Expr) bool { return !e.Eval(on) }) {
-			return false // these tags build f without "ignore"
+		if slices.ContainsFunc(exprs, func(e constraint.Expr) bool { return !e.Eval(on) }) {
+			all = false
+		} else {
+			some = true
 		}
 	}
-	return true
+	return some, all, true
+}
+
+// goMinor returns the minor version of the go line in p's go.mod (26 for
+// "go 1.26.0"), or 0 if it is unknown.
+func goMinor(p *packages.Package) int {
+	if p.Module == nil {
+		return 0
+	}
+	parts := strings.Split(p.Module.GoVersion, ".")
+	if len(parts) < 2 || parts[0] != "1" {
+		return 0
+	}
+	n, _ := strconv.Atoi(parts[1])
+	return n
 }
 
 // buildConstraints returns the //go:build and // +build lines of f.
