@@ -14,6 +14,7 @@ type Refunds struct {
 	log  *slog.Logger
 }
 
+// NewRefunds returns a Refunds service; every dependency is required.
 func NewRefunds(repo OrderRepo, pay PaymentGateway, log *slog.Logger) (*Refunds, error) {
 	if repo == nil || pay == nil || log == nil {
 		return nil, errors.New("refunds: nil dependency")

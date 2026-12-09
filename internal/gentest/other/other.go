@@ -2,4 +2,5 @@
 // package, to check that generated imports get distinct aliases.
 package mock
 
+// Thing is a type from another package.
 type Thing struct{ ID int }
