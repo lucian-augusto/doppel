@@ -1,0 +1,44 @@
+# Lint and formatting rules for doppel. Run `golangci-lint fmt` to format
+# and `golangci-lint run` to lint; CI runs both. See CONTRIBUTING.md.
+version: "2"
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - lll # lines must fit in 120 characters
+    - errorlint # wrap and compare errors with %w, errors.Is and errors.As
+    - misspell
+    - nolintlint # //nolint directives must name a linter and say why
+    - predeclared # don't shadow builtins like len or error
+    - unconvert
+    - usestdlibvars
+  settings:
+    errcheck:
+      # Writing diagnostics to stdout/stderr can't usefully fail.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    lll:
+      line-length: 120
+      tab-width: 4
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: strict
+
+formatters:
+  enable:
+    - gofmt
+    - golines
+  settings:
+    golines:
+      # Long lines are split; a signature or call that doesn't fit gets
+      # one parameter or argument per line.
+      max-len: 120
+      tab-len: 4
+      shorten-comments: false
+      chain-split-dots: false # split arguments, not method chains
+  exclusions:
+    generated: strict

@@ -367,7 +367,13 @@ func TestMatchers(t *testing.T) {
 		desc string
 		str  string
 	}{
-		{"Eq deep equal", Eq(pair{[]int{1}, map[string]int{"x": 1}}).Matches(pair{[]int{1}, map[string]int{"x": 1}}), true, "", ""},
+		{
+			"Eq deep equal",
+			Eq(pair{[]int{1}, map[string]int{"x": 1}}).Matches(pair{[]int{1}, map[string]int{"x": 1}}),
+			true,
+			"",
+			"",
+		},
 		{"Eq differs", Eq(pair{A: []int{1}}).Matches(pair{A: []int{2}}), false, "", ""},
 		{"Any", Any[int]().Matches(42), true, Any[int]().String(), "Any[int]"},
 		{"That true", nonEmpty.Matches("x"), true, nonEmpty.String(), `That("non-empty")`},

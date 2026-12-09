@@ -80,8 +80,14 @@ func (v *Verification) finishDefault() {
 		return
 	}
 	if len(v.seqs) == 0 {
-		v.t.Errorf("doppel: verification failed for %s\n    verified at %s (no Times/Once/Never: defaults to at least once)\n    want at least 1 call, got 0%s",
-			v.desc, v.site, v.describeActual())
+		v.t.Errorf(
+			"doppel: verification failed for %s\n"+
+				"    verified at %s (no Times/Once/Never: defaults to at least once)\n"+
+				"    want at least 1 call, got 0%s",
+			v.desc,
+			v.site,
+			v.describeActual(),
+		)
 	}
 }
 

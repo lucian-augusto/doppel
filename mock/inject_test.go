@@ -61,7 +61,11 @@ func TestInjectedMocksAreStrict(t *testing.T) {
 func TestInjectUse(t *testing.T) {
 	var svc *service
 	ft := runFake(func(ft *fakeT) {
-		svc = Inject[service](ft, Use(realGreeter{}), Use("ignored: Name is not an interface... but exact type matches"))
+		svc = Inject[service](
+			ft,
+			Use(realGreeter{}),
+			Use("ignored: Name is not an interface... but exact type matches"),
+		)
 	})
 	wantNoErrors(t, ft)
 	if _, ok := svc.Greeter.(realGreeter); !ok {
@@ -193,9 +197,21 @@ func TestConstructErrors(t *testing.T) {
 		want string
 	}{
 		{"not a function", func(ft *fakeT) { Construct[*ctorResult](ft, 42) }, "ctor is int, not a function"},
-		{"wrong result", func(ft *fakeT) { Construct[string](ft, newCtorResult, Use(1)) }, "want a function returning string or (string, error)"},
-		{"missing parameter", func(ft *fakeT) { Construct[*ctorResult](ft, newCtorResult) }, "cannot provide parameter 3 (int) of mock.newCtorResult"},
-		{"constructor error", func(ft *fakeT) { Construct[*ctorResult](ft, newCtorResult, Use(-1)) }, "mock.newCtorResult returned error: negative size"},
+		{
+			"wrong result",
+			func(ft *fakeT) { Construct[string](ft, newCtorResult, Use(1)) },
+			"want a function returning string or (string, error)",
+		},
+		{
+			"missing parameter",
+			func(ft *fakeT) { Construct[*ctorResult](ft, newCtorResult) },
+			"cannot provide parameter 3 (int) of mock.newCtorResult",
+		},
+		{
+			"constructor error",
+			func(ft *fakeT) { Construct[*ctorResult](ft, newCtorResult, Use(-1)) },
+			"mock.newCtorResult returned error: negative size",
+		},
 		{"Get without mock", func(ft *fakeT) {
 			_, ms := Construct[*ctorResult](ft, newCtorResult, Use(1), Use(Greeter(realGreeter{})))
 			Get[*greeter](ft, ms)

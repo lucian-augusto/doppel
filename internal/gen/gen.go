@@ -337,7 +337,11 @@ func (b *builder) mock(name string) (mockData, error) {
 	for fn := range iface.Methods() {
 		tn := upperFirst(fn.Name())
 		if other, ok := tnames[tn]; ok {
-			return mockData{}, fmt.Errorf("methods %s and %s would generate the same type names; rename one of them", other, fn.Name())
+			return mockData{}, fmt.Errorf(
+				"methods %s and %s would generate the same type names; rename one of them",
+				other,
+				fn.Name(),
+			)
 		}
 		tnames[tn] = fn.Name()
 	}
@@ -369,8 +373,12 @@ func (b *builder) mock(name string) (mockData, error) {
 				continue
 			}
 			if helpers[h] {
-				return mockData{}, fmt.Errorf("methods %s and %sMatching would generate the same helper %s; rename one of them",
-					strings.TrimSuffix(h, "Matching"), strings.TrimSuffix(h, "Matching"), h)
+				return mockData{}, fmt.Errorf(
+					"methods %s and %sMatching would generate the same helper %s; rename one of them",
+					strings.TrimSuffix(h, "Matching"),
+					strings.TrimSuffix(h, "Matching"),
+					h,
+				)
 			}
 			helpers[h] = true
 		}

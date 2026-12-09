@@ -170,9 +170,14 @@ func (m *Method[A, R]) Invoke(args A) R {
 		delay = chosen.delay
 	case exhausted != nil:
 		exhausted.count++
-		failure = fmt.Sprintf("doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
-			describeCall(m.fullName(), vals), site, exhausted.site,
-			describeTimes(exhausted.min, exhausted.max), exhausted.count)
+		failure = fmt.Sprintf(
+			"doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
+			describeCall(m.fullName(), vals),
+			site,
+			exhausted.site,
+			describeTimes(exhausted.min, exhausted.max),
+			exhausted.count,
+		)
 	case !m.base.cfg.lenient:
 		failure = m.unexpectedLocked(vals, site)
 	}
