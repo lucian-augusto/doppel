@@ -39,11 +39,11 @@ func TestCheckedInMocksAreUpToDate(t *testing.T) {
 }
 
 func TestSelectByName(t *testing.T) {
-	files, err := Generate(Config{Dir: "../gentest", Interfaces: []string{"Logger"}, Output: "x_test.go"})
+	files, err := Generate(Config{Dir: "testdata/selection", Interfaces: []string{"Plain"}, Output: "x_test.go"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(files[0].Mocks, ","); got != "MockLogger" {
+	if got := strings.Join(files[0].Mocks, ","); got != "MockPlain" {
 		t.Errorf("mocks = %s", got)
 	}
 	if filepath.Base(files[0].Path) != "x_test.go" {
@@ -345,5 +345,25 @@ func TestReportsEveryUnusableDeclaration(t *testing.T) {
 				t.Errorf("-i %v: err = %v, want it to contain %q", ifaces, err, want)
 			}
 		}
+	}
+}
+
+// Generated names that clash with each other or with the package's own
+// names are reported, instead of producing a file that doesn't compile.
+func TestGeneratedNameCollisions(t *testing.T) {
+	tests := []struct{ dir, want string }{
+		{"suffix", "interfaces Store and StoreWhen both generate MockStoreWhen"},
+		{"case", "interfaces repo and Repo both generate MockRepo"},
+		{"declared", "Store: its mock's name MockStore is already declared in a.go; rename it or the interface"},
+		{"handwritten", "Store: its mock's name MockStore is already declared in mock_test.go; rename it or"},
+		{"regenerated", "MockStore is already declared in old_mocks_test.go, a generated file: delete it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			_, err := Generate(Config{Dir: "testdata/names/" + tt.dir})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
 	}
 }

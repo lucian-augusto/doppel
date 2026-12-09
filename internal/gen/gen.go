@@ -490,6 +490,9 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 			data.Registered = append(data.Registered, m)
 		}
 	}
+	if err := checkGeneratedNames(p, data.Mocks, declared); err != nil {
+		return File{}, err
+	}
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {
 		for j := range data.Mocks[i].Methods {
@@ -730,13 +733,50 @@ func (b *builder) qualifier(p *types.Package) string {
 	return alias
 }
 
-// declaredNames returns the package-level names of p, including those
-// declared in its _test.go files (other than output), which share the
-// generated file's scope but aren't part of p's type information.
-func declaredNames(p *packages.Package, output string) (map[string]bool, error) {
-	names := map[string]bool{}
+// checkGeneratedNames fails if two mocks would declare the same top-level
+// name, or one would declare a name the package already has.
+func checkGeneratedNames(p *packages.Package, mocks []mockData, declared map[string]string) error {
+	owner := map[string]string{} // generated name -> interface
+	for _, m := range mocks {
+		names := []string{m.Name, "New" + m.Name, m.Name + "When", m.Name + "Verify", m.Name + "Calls"}
+		for _, md := range m.Methods {
+			names = append(names, md.ArgsName, md.RetsName, md.CallName)
+		}
+		for _, n := range names {
+			if where, ok := declared[n]; ok {
+				if file, ok := strings.CutSuffix(where, generatedMark); ok {
+					return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s, a generated file: "+
+						"delete it, or generate %s into it again", p.PkgPath, m.Iface, n, file, m.Iface)
+				}
+				return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s; rename it or the interface",
+					p.PkgPath, m.Iface, n, where)
+			}
+			if other, ok := owner[n]; ok && other != m.Iface {
+				return fmt.Errorf("%s: interfaces %s and %s both generate %s; rename one of them",
+					p.PkgPath, other, m.Iface, n)
+			}
+			owner[n] = m.Iface
+		}
+	}
+	return nil
+}
+
+// generatedMark ends the file name declaredNames gives for a name declared
+// in a generated file.
+const generatedMark = " (generated)"
+
+// declaredNames returns the package-level names of p, with the base name of
+// the file declaring each, including those declared in its _test.go files
+// (other than output), which share the generated file's scope but aren't
+// part of p's type information.
+func declaredNames(p *packages.Package, output string) (map[string]string, error) {
+	names := map[string]string{}
 	for _, n := range p.Types.Scope().Names() {
-		names[n] = true
+		pos := p.Fset.PositionFor(p.Types.Scope().Lookup(n).Pos(), false)
+		names[n] = "package " + p.Name
+		if pos.Filename != "" {
+			names[n] = filepath.Base(pos.Filename)
+		}
 	}
 	if len(p.GoFiles) == 0 {
 		return names, nil
@@ -751,24 +791,33 @@ func declaredNames(p *packages.Package, output string) (map[string]bool, error) 
 		if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") || e.Name() == output {
 			continue
 		}
-		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, parser.SkipObjectResolution)
+		f, err := parser.ParseFile(
+			fset,
+			filepath.Join(dir, e.Name()),
+			nil,
+			parser.ParseComments|parser.SkipObjectResolution,
+		)
 		if err != nil || f.Name.Name != p.Name {
 			continue // a broken file, or an external test package with its own scope
+		}
+		where := e.Name()
+		if ast.IsGenerated(f) {
+			where += generatedMark
 		}
 		for _, d := range f.Decls {
 			switch d := d.(type) {
 			case *ast.FuncDecl:
 				if d.Recv == nil {
-					names[d.Name.Name] = true
+					names[d.Name.Name] = where
 				}
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
 					switch spec := spec.(type) {
 					case *ast.TypeSpec:
-						names[spec.Name.Name] = true
+						names[spec.Name.Name] = where
 					case *ast.ValueSpec:
 						for _, n := range spec.Names {
-							names[n.Name] = true
+							names[n.Name] = where
 						}
 					}
 				}
