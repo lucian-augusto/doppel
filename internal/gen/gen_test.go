@@ -380,3 +380,21 @@ func TestOutputMustBeATestFile(t *testing.T) {
 		}
 	}
 }
+
+// A type parameter named like a name the generated code uses would be
+// shadowed by it, or shadow it, so it is reported instead.
+func TestTypeParameterNamedLikeGeneratedCode(t *testing.T) {
+	tests := []struct{ dir, want string }{
+		{"local", "local.Box: type parameter t has the same name as a variable in the generated code; rename it"},
+		{
+			"import",
+			"import.Box: type parameter mock has the same name as an import in the generated code; rename it",
+		},
+	}
+	for _, tt := range tests {
+		_, err := Generate(Config{Dir: "testdata/typeparams/" + tt.dir})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", tt.dir, err, tt.want)
+		}
+	}
+}

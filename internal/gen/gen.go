@@ -508,6 +508,9 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 	if err := checkGeneratedNames(p, data.Mocks, declared); err != nil {
 		return File{}, err
 	}
+	if err := b.checkTypeParams(p, data.Mocks); err != nil {
+		return File{}, err
+	}
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {
 		for j := range data.Mocks[i].Methods {
@@ -746,6 +749,35 @@ func (b *builder) qualifier(p *types.Package) string {
 	b.imports[p.Path()] = alias
 	b.used[alias] = p.Path()
 	return alias
+}
+
+// templateLocals are the variables the generated code declares inside
+// generic mocks' functions, where a type parameter of the same name would
+// clash with them.
+var templateLocals = map[string]bool{
+	"t": true, "opts": true, "b": true, "m": true, "w": true, "v": true, "c": true,
+	"a": true, "r": true, "fn": true, "d": true, "n": true, "err": true,
+}
+
+// checkTypeParams fails if a mock's type parameter is named like a variable
+// or an import the generated code uses.
+func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
+	for _, m := range mocks {
+		for _, tp := range m.TNames {
+			what := ""
+			switch {
+			case templateLocals[tp]:
+				what = "a variable"
+			case b.used[tp] != "" && b.used[tp] != declaredHere:
+				what = "an import"
+			default:
+				continue
+			}
+			return fmt.Errorf("%s.%s: type parameter %s has the same name as %s in the generated code; rename it",
+				p.PkgPath, m.Iface, tp, what)
+		}
+	}
+	return nil
 }
 
 // checkGeneratedNames fails if two mocks would declare the same top-level
