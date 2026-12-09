@@ -374,8 +374,16 @@ func hasDirective(doc *ast.CommentGroup) bool {
 // ---------------------------------------------------------------------------
 // Model
 
+// pkgNames are the names the generated file imports its fixed packages
+// under: usually mock, time and testing, but an alias when the package
+// already declares one of those names.
+type pkgNames struct {
+	Mock, Time, Testing string
+}
+
 type fileData struct {
 	Package string
+	Pkg     pkgNames
 	Std     []importData // standard library imports
 	Imports []importData // all other imports
 	Mocks   []mockData
@@ -390,6 +398,7 @@ type importData struct {
 }
 
 type mockData struct {
+	Pkg        pkgNames
 	Name       string   // MockOrderRepo
 	Lower      string   // mockOrderRepo
 	Iface      string   // OrderRepo
@@ -439,21 +448,43 @@ type paramData struct {
 type builder struct {
 	pkg     *types.Package
 	imports map[string]string // path -> alias
-	used    map[string]string // alias -> path
+	used    map[string]string // name -> import path, or declaredHere
 }
 
+// declaredHere marks, in builder.used, a name the package itself declares.
+const declaredHere = "(declared in the package)"
+
 func generatePackage(p *packages.Package, names []string, output string) (File, error) {
-	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{
-		"testing": "testing",
-		"time":    "time",
-		"mock":    mockImportPath,
-	}}
-	data := fileData{Package: p.Name}
+	declared, err := declaredNames(p, output)
+	if err != nil {
+		return File{}, err
+	}
+	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{}}
+	for n := range declared {
+		b.used[n] = declaredHere
+	}
+	importAs := func(name, path string) string {
+		alias := name
+		if b.used[alias] != "" {
+			alias = uniqueName("doppel"+name, func(s string) bool { return b.used[s] != "" })
+		}
+		b.used[alias] = path
+		b.imports[path] = alias
+		return alias
+	}
+	pkg := pkgNames{
+		Mock:    importAs("mock", mockImportPath),
+		Time:    importAs("time", "time"),
+		Testing: importAs("testing", "testing"),
+	}
+
+	data := fileData{Package: p.Name, Pkg: pkg}
 	for _, n := range names {
 		m, err := b.mock(n)
 		if err != nil {
 			return File{}, fmt.Errorf("%s.%s: %w", p.PkgPath, n, err)
 		}
+		m.Pkg = pkg
 		data.Mocks = append(data.Mocks, m)
 		if m.TParams == "" {
 			data.Registered = append(data.Registered, m)
@@ -466,10 +497,8 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 		}
 	}
 
-	all := map[string]string{"testing": "testing", "time": "time", mockImportPath: "mock"}
-	maps.Copy(all, b.imports)
-	for _, ip := range slices.Sorted(maps.Keys(all)) {
-		alias := all[ip]
+	for _, ip := range slices.Sorted(maps.Keys(b.imports)) {
+		alias := b.imports[ip]
 		if alias == path.Base(ip) {
 			alias = ""
 		}
@@ -692,17 +721,61 @@ func (b *builder) qualifier(p *types.Package) string {
 	if p == b.pkg {
 		return ""
 	}
-	if alias, ok := b.imports[p.Path()]; ok {
+	if alias, ok := b.imports[p.Path()]; ok { // including mock, time and testing
 		return alias
-	}
-	if b.used[p.Name()] == p.Path() { // an import the generated code always has, e.g. time
-		b.imports[p.Path()] = p.Name()
-		return p.Name()
 	}
 	alias := uniqueName(p.Name(), func(s string) bool { return b.used[s] != "" || reserved[s] })
 	b.imports[p.Path()] = alias
 	b.used[alias] = p.Path()
 	return alias
+}
+
+// declaredNames returns the package-level names of p, including those
+// declared in its _test.go files (other than output), which share the
+// generated file's scope but aren't part of p's type information.
+func declaredNames(p *packages.Package, output string) (map[string]bool, error) {
+	names := map[string]bool{}
+	for _, n := range p.Types.Scope().Names() {
+		names[n] = true
+	}
+	if len(p.GoFiles) == 0 {
+		return names, nil
+	}
+	dir := filepath.Dir(p.GoFiles[0])
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+	}
+	fset := token.NewFileSet()
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") || e.Name() == output {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, e.Name()), nil, parser.SkipObjectResolution)
+		if err != nil || f.Name.Name != p.Name {
+			continue // a broken file, or an external test package with its own scope
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					names[d.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch spec := spec.(type) {
+					case *ast.TypeSpec:
+						names[spec.Name.Name] = true
+					case *ast.ValueSpec:
+						for _, n := range spec.Names {
+							names[n.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	return names, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -752,11 +825,12 @@ var funcs = template.FuncMap{
 		}
 		return strings.Join(parts, ", ")
 	},
-	// matchSig renders "a mock.Matcher[string], opts mock.Matcher[[]Option]".
-	"matchSig": func(ps []paramData) string {
+	// matchSig renders "a mock.Matcher[string], opts mock.Matcher[[]Option]",
+	// with the name the mock package is imported under.
+	"matchSig": func(mockPkg string, ps []paramData) string {
 		parts := make([]string, len(ps))
 		for i, p := range ps {
-			parts[i] = p.Name + " mock.Matcher[" + p.FieldType + "]"
+			parts[i] = p.Name + " " + mockPkg + ".Matcher[" + p.FieldType + "]"
 		}
 		return strings.Join(parts, ", ")
 	},
@@ -831,18 +905,18 @@ var funcs = template.FuncMap{
 		return strings.Join(parts, ", ")
 	},
 	// values renders "mock.Value(orderID), mock.Value(opts)".
-	"values": func(ps []paramData) string {
+	"values": func(mockPkg string, ps []paramData) string {
 		parts := make([]string, len(ps))
 		for i, p := range ps {
-			parts[i] = "mock.Value(" + p.Name + ")"
+			parts[i] = mockPkg + ".Value(" + p.Name + ")"
 		}
 		return strings.Join(parts, ", ")
 	},
 	// argOfs renders "mock.ArgOf(orderID), mock.ArgOf(opts)".
-	"argOfs": func(ps []paramData) string {
+	"argOfs": func(mockPkg string, ps []paramData) string {
 		parts := make([]string, len(ps))
 		for i, p := range ps {
-			parts[i] = "mock.ArgOf(" + p.Name + ")"
+			parts[i] = mockPkg + ".ArgOf(" + p.Name + ")"
 		}
 		return strings.Join(parts, ", ")
 	},

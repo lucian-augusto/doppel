@@ -19,18 +19,18 @@ import (
 // init registers the mocks for mock.Inject, mock.Setup and mock.Construct.
 func init() {
 {{- range .Registered}}
-	mock.Register[{{.Iface}}](New{{.Name}})
+	{{$.Pkg.Mock}}.Register[{{.Iface}}](New{{.Name}})
 {{- end}}
 }
 {{end}}`))
 
 func init() {
-	template.Must(fileTemplate.New("mock").Parse(`{{$mock := .}}
+	template.Must(fileTemplate.New("mock").Parse(`{{$mock := .}}{{$pkg := .Pkg.Mock}}
 // {{.Name}} is a strict mock of {{.Iface}}. Stub calls with {{.WhenName}}(),
 // check them afterwards with {{.VerifyName}}() and read them with {{.CallsName}}().
 type {{.Name}}{{.TParams}} struct {
 {{- range .Methods}}
-	{{.Field}} *mock.Method[{{.Args}}, {{.Rets}}]
+	{{.Field}} *{{$pkg}}.Method[{{.Args}}, {{.Rets}}]
 {{- end}}
 }
 {{range .Methods}}
@@ -48,13 +48,13 @@ type {{.RetsName}}{{$mock.TParams}} struct {
 }
 {{end}}
 // New{{.Name}} creates a {{.Name}} whose expectations are checked when t ends.
-func New{{.Name}}{{.TParams}}(t testing.TB, opts ...mock.Option) *{{.Self}} {
+func New{{.Name}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, opts ...{{$pkg}}.Option) *{{.Self}} {
 	t.Helper()
 	var _ {{.Iface}}{{.TArgs}} = (*{{.Self}})(nil)
-	b := mock.NewBase(t, "{{.Name}}", opts...)
+	b := {{$pkg}}.NewBase(t, "{{.Name}}", opts...)
 	return &{{.Self}}{
 {{- range .Methods}}
-		{{.Field}}: mock.NewMethod[{{.Args}}, {{.Rets}}](b, "{{.Name}}", []string{ {{- paramNames .Params -}} },
+		{{.Field}}: {{$pkg}}.NewMethod[{{.Args}}, {{.Rets}}](b, "{{.Name}}", []string{ {{- paramNames .Params -}} },
 			func({{if .Params}}a{{else}}_{{end}} {{.Args}}) []any {
 				{{- " "}}return {{if .Params}}[]any{ {{- flatten .Params -}} }{{else}}nil{{end}} })
 {{- if .CtxField}}.
@@ -92,17 +92,17 @@ func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) *{{.Call}}
 		{{$p.Name}} = nil
 	}
 {{- end}}
-	return &{{.Call}}{w.m.{{.Field}}.Expect({{values .Params}})}
+	return &{{.Call}}{w.m.{{.Field}}.Expect({{values $pkg .Params}})}
 }
 {{if .Params}}
 // {{.Name}}Matching stubs calls to {{.Name}} whose arguments satisfy the matchers.
-func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}Matching({{matchSig .Params}}) *{{.Call}} {
-	return &{{.Call}}{w.m.{{.Field}}.Expect({{argOfs .Params}})}
+func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}Matching({{matchSig $pkg .Params}}) *{{.Call}} {
+	return &{{.Call}}{w.m.{{.Field}}.Expect({{argOfs $pkg .Params}})}
 }
 {{end}}
 // {{.CallName}} configures a stub of {{.Name}}.
 type {{.CallName}}{{$mock.TParams}} struct {
-	c *mock.Call[{{.Args}}, {{.Rets}}]
+	c *{{$pkg}}.Call[{{.Args}}, {{.Rets}}]
 }
 {{if .Results}}
 // Return sets the results the stub answers with.
@@ -146,7 +146,7 @@ func (c *{{.Call}}) AnyTimes() *{{.Call}} {
 // Delay makes the stub wait d before answering. If the call's context is
 // cancelled first, it returns early with the context's error. Inside
 // clock.Test the wait takes no real time.
-func (c *{{.Call}}) Delay(d time.Duration) *{{.Call}} {
+func (c *{{.Call}}) Delay(d {{$.Pkg.Time}}.Duration) *{{.Call}} {
 	c.c.Delay(d)
 	return c
 }
@@ -158,18 +158,18 @@ func (m *{{.Self}}) {{.VerifyName}}() {{.Name}}Verify{{.TArgs}} { return {{.Name
 type {{.Name}}Verify{{.TParams}} struct{ m *{{.Self}} }
 {{range .Methods}}
 // {{.Name}} checks calls to {{.Name}} with exactly these arguments.
-func (v {{$mock.Name}}Verify{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) *mock.Verification {
+func (v {{$mock.Name}}Verify{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) *{{$pkg}}.Verification {
 {{- if .Variadic}}{{$p := last .Params}}
 	if len({{$p.Name}}) == 0 {
 		{{$p.Name}} = nil
 	}
 {{- end}}
-	return v.m.{{.Field}}.Verify({{values .Params}})
+	return v.m.{{.Field}}.Verify({{values $pkg .Params}})
 }
 {{if .Params}}
 // {{.Name}}Matching checks calls to {{.Name}} whose arguments satisfy the matchers.
-func (v {{$mock.Name}}Verify{{$mock.TArgs}}) {{.Name}}Matching({{matchSig .Params}}) *mock.Verification {
-	return v.m.{{.Field}}.Verify({{argOfs .Params}})
+func (v {{$mock.Name}}Verify{{$mock.TArgs}}) {{.Name}}Matching({{matchSig $pkg .Params}}) *{{$pkg}}.Verification {
+	return v.m.{{.Field}}.Verify({{argOfs $pkg .Params}})
 }
 {{end}}{{end}}
 // {{.CallsName}} returns the typed arguments of every call received.
