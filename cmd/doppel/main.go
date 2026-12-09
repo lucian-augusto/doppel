@@ -52,7 +52,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	files, err := gen.Generate(cfg)
 	if err != nil {
-		fmt.Fprintln(stderr, "doppel:", err)
+		for line := range strings.Lines(err.Error()) { // one line per problem
+			fmt.Fprint(stderr, "doppel: ", line)
+		}
+		fmt.Fprintln(stderr)
 		return 1
 	}
 	wd, _ := os.Getwd()

@@ -326,3 +326,19 @@ func TestLimitsBuilds(t *testing.T) {
 		}
 	}
 }
+
+// Every interface that can't be mocked is reported, not just the first,
+// and nothing is generated.
+func TestReportsEveryUnusableDeclaration(t *testing.T) {
+	for _, ifaces := range [][]string{nil, {"InTest", "OnLinux", "Fine"}} {
+		files, err := Generate(Config{Dir: "testdata/twobad", Patterns: []string{"./..."}, Interfaces: ifaces})
+		if files != nil {
+			t.Errorf("-i %v: generated %d files despite the errors", ifaces, len(files))
+		}
+		for _, want := range []string{"p1.InTest is declared in p1_test.go", "p2.OnLinux is declared in p2_linux.go"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("-i %v: err = %v, want it to contain %q", ifaces, err, want)
+			}
+		}
+	}
+}

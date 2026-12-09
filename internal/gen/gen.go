@@ -7,6 +7,7 @@ package gen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -84,6 +85,9 @@ func Generate(cfg Config) ([]File, error) {
 		return nil, fmt.Errorf("load packages:\n  %s", strings.Join(loadErrs, "\n  "))
 	}
 
+	// Every problem is collected and reported together, and then nothing is
+	// generated: a run either writes every mock asked for or none.
+	var errs []error
 	var files []File
 	found := map[string]bool{}
 	unusable := map[string]error{} // the first unusable declaration of each -i name
@@ -94,7 +98,8 @@ func Generate(cfg Config) ([]File, error) {
 		}
 		for _, d := range decls {
 			if len(cfg.Interfaces) == 0 {
-				return nil, d.err // a marked interface can't be mocked where it is
+				errs = append(errs, d.err) // a marked interface can't be mocked where it is
+				continue
 			}
 			if unusable[d.name] == nil {
 				unusable[d.name] = d.err
@@ -112,17 +117,22 @@ func Generate(cfg Config) ([]File, error) {
 		}
 		f, err := generatePackage(p, names, cfg.Output)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 		files = append(files, f)
 	}
 	for _, n := range cfg.Interfaces {
-		if !found[n] && unusable[n] != nil {
-			return nil, unusable[n] // declared, but only where it can't be mocked
+		switch {
+		case found[n]:
+		case unusable[n] != nil:
+			errs = append(errs, unusable[n]) // declared, but only where it can't be mocked
+		default:
+			errs = append(errs, fmt.Errorf("interface %s not found in %s", n, strings.Join(cfg.Patterns, " ")))
 		}
-		if !found[n] {
-			return nil, fmt.Errorf("interface %s not found in %s", n, strings.Join(cfg.Patterns, " "))
-		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no interfaces to mock in %s: name them with -i or mark them with %s",

@@ -101,3 +101,12 @@ func TestGenerationErrors(t *testing.T) {
 		t.Errorf("write failure: code %d, stderr %q", code, errOut)
 	}
 }
+
+func TestEveryProblemIsReportedOnItsOwnLine(t *testing.T) {
+	module(t)
+	code, _, errOut := runCLI("gen", "-i", "Missing,AlsoMissing")
+	want := "doppel: interface Missing not found in .\ndoppel: interface AlsoMissing not found in .\n"
+	if code != 1 || errOut != want {
+		t.Errorf("code %d, stderr %q, want %q", code, errOut, want)
+	}
+}
