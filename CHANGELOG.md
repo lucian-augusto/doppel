@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to doppel are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until v1.0.0, minor
+versions may contain breaking changes; they will be listed here.
+
+## [0.1.0] - 2026-12-09
+
+The first release. Requires Go 1.26 or newer.
+
+### Added
+
+- **Mock generator** (`doppel gen`, run with `go tool doppel gen`): generates typed
+  mocks for interfaces marked with `//doppel:mock` or named with `-i`, into
+  `doppel_mocks_test.go`. Handles generic interfaces, variadic methods, embedded
+  interfaces (including ones from other packages), unnamed parameters and
+  unexported interfaces. Reports an error for interfaces declared in test files or
+  in files with build constraints.
+- **Mocks** (`mock` package): strict by default, with unexpected calls and unused
+  stubs checked automatically when the test ends, or `mock.Lenient()`.
+  - Stubbing with exact values or matchers (`Eq`, `Any`, `That`, `Not`), and answers
+    set by `Return`, `Do`, `Times`, `Once`, `AnyTimes` and `Delay`.
+  - Argument captors (`mock.Captor`).
+  - Verification after the fact (`Verify`, with `Times`, `Once`, `Never`,
+    `AtLeast` and `AtMost`), call order across mocks (`mock.InOrder`) and typed
+    call history (`Calls`).
+  - Failure messages that show the call, where it came from and the closest stub.
+- **Injection**: `mock.Inject` creates a struct with a mock in every interface
+  field, `mock.Setup` fills a test fixture, and `mock.Construct` calls a
+  constructor with mocks for its interface parameters. `mock.Use` supplies real
+  values and `mock.Get` retrieves a mock.
+- **Time control** (`clock` package): `clock.Test` runs a test with fake time on
+  top of `testing/synctest`, with `Set`, `Advance` and `Wait`. For code that can't
+  run there, the `Clock` interface with `Real` and `Fake` implementations.
+  `Delay` on mock stubs uses the fake time and ends early when the call's context
+  is cancelled.
+
+[0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0

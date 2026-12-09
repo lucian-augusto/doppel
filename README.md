@@ -175,6 +175,7 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 5. v0.1 release
 
 Requires Go 1.26 or newer. See [`examples/checkout`](examples/checkout) for a full example.
+Changes between versions are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## License
 
