@@ -649,11 +649,19 @@ func isContext(t types.Type) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "context" && n.Obj().Name() == "Context"
 }
 
-// reserved are identifiers the generated code uses inside mock methods.
-var reserved = map[string]bool{
-	"m": true, "w": true, "v": true, "c": true, "r": true, "a": true, "fn": true,
-	"mock": true, "testing": true,
-}
+// reserved are identifiers the generated code uses inside mock methods:
+// its own locals, and every built-in name (len, nil, any...), so a
+// parameter never shadows one.
+var reserved = func() map[string]bool {
+	r := map[string]bool{
+		"m": true, "w": true, "v": true, "c": true, "r": true, "a": true, "fn": true,
+		"mock": true, "testing": true,
+	}
+	for _, name := range types.Universe.Names() {
+		r[name] = true
+	}
+	return r
+}()
 
 func (b *builder) nameParams(md *methodData) {
 	taken := map[string]bool{}
