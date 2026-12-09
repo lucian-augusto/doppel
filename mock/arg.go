@@ -5,6 +5,8 @@ package mock
 //
 // Obtain one with ArgOf or Value; it cannot be implemented outside this
 // package.
+//
+// For generated code: tests don't use it directly.
 type ArgMatcher interface {
 	matchAny(v any) bool
 	capture(v any)
@@ -12,9 +14,13 @@ type ArgMatcher interface {
 }
 
 // ArgOf erases the type of m so generated code can pass it to Method.Expect.
+//
+// For generated code: tests don't use it directly.
 func ArgOf[T any](m Matcher[T]) ArgMatcher { return typedArg[T]{m: m} }
 
 // Value is shorthand for ArgOf(Eq(v)): the argument must equal v.
+//
+// For generated code: tests don't use it directly.
 func Value[T any](v T) ArgMatcher { return ArgOf(Eq(v)) }
 
 type typedArg[T any] struct{ m Matcher[T] }
