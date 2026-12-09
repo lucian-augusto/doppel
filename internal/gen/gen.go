@@ -149,6 +149,8 @@ func checkUnusableFiles(p *packages.Package, wanted []string, output string) err
 		switch {
 		case err != nil:
 			continue // the type checker reports errors in files that are built
+		case needsIgnoreTag(f), !slices.Contains(p.GoFiles, name) && f.Name.Name != p.Name:
+			continue // never part of the package, like a //go:build ignore helper script
 		case strings.HasSuffix(name, "_test.go"):
 			problem = "a test file: doppel only mocks interfaces declared in package code; move it to a non-test file"
 		case hasBuildConstraint(f):
@@ -184,18 +186,56 @@ func platformNamed(path string) bool {
 	return err == nil && !match
 }
 
-func hasBuildConstraint(f *ast.File) bool {
+func hasBuildConstraint(f *ast.File) bool { return len(buildConstraints(f)) > 0 }
+
+// needsIgnoreTag reports whether f is only built with the "ignore" tag,
+// the convention for files that are never part of a build: whether no
+// combination of its other tags satisfies its constraints.
+func needsIgnoreTag(f *ast.File) bool {
+	exprs := buildConstraints(f)
+	var tags []string
+	for _, expr := range exprs {
+		expr.Eval(func(tag string) bool {
+			if tag != "ignore" && !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+			return false
+		})
+	}
+	if len(exprs) == 0 || len(tags) > 16 {
+		return false // nothing to check, or too many tags to try every combination
+	}
+	for set := range 1 << len(tags) {
+		on := func(tag string) bool {
+			i := slices.Index(tags, tag)
+			return i >= 0 && set&(1<<i) != 0 // "ignore" stays off
+		}
+		if !slices.ContainsFunc(exprs, func(e constraint.Expr) bool { return !e.Eval(on) }) {
+			return false // these tags build f without "ignore"
+		}
+	}
+	return true
+}
+
+// buildConstraints returns the //go:build and // +build lines of f.
+func buildConstraints(f *ast.File) []constraint.Expr {
+	var exprs []constraint.Expr
 	for _, cg := range f.Comments {
 		if cg.Pos() > f.Package {
 			break
 		}
 		for _, c := range cg.List {
-			if constraint.IsGoBuild(c.Text) || constraint.IsPlusBuild(c.Text) {
-				return true
+			if !constraint.IsGoBuild(c.Text) && !constraint.IsPlusBuild(c.Text) {
+				continue
+			}
+			if expr, err := constraint.Parse(c.Text); err == nil {
+				exprs = append(exprs, expr)
+			} else {
+				exprs = append(exprs, &constraint.TagExpr{Tag: "invalid"}) // still a constraint
 			}
 		}
 	}
-	return false
+	return exprs
 }
 
 // interfacesIn returns the interfaces declared in f that are named in

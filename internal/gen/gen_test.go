@@ -2,6 +2,8 @@ package gen
 
 import (
 	"bytes"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,6 +170,45 @@ func TestPlatformNamed(t *testing.T) {
 	} {
 		if got := platformNamed(filepath.Join("dir", name)); got != want {
 			t.Errorf("platformNamed(%s) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// Files that are never part of the package, like //go:build ignore helper
+// scripts, don't count as constrained declarations.
+func TestFilesOutsideThePackageAreSkipped(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/helpers", Interfaces: []string{"Store"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockStore" {
+		t.Errorf("mocks = %s, want MockStore", got)
+	}
+	if !strings.Contains(string(files[0].Content), "Get(key string) string") {
+		t.Errorf("MockStore was not generated from a.go:\n%s", files[0].Content)
+	}
+}
+
+func TestNeedsIgnoreTag(t *testing.T) {
+	for header, want := range map[string]bool{
+		"//go:build ignore":                   true,
+		"//go:build ignore && linux":          true,
+		"// +build ignore":                    true,
+		"//go:build linux":                    false,
+		"//go:build !ignore":                  false,
+		"//go:build ignore || linux":          false,
+		"//go:build !doppel_never":            false,
+		"//go:build linux && !linux":          true,
+		"//go:build !ignore && linux":         false,
+		"//go:build ignore\n// +build ignore": true,
+		"// just a comment, no build":         false,
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", header+"\n\npackage x\n", parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := needsIgnoreTag(f); got != want {
+			t.Errorf("needsIgnoreTag(%q) = %v, want %v", header, got, want)
 		}
 	}
 }
