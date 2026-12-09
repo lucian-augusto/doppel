@@ -59,16 +59,16 @@ func describeStub(name string, ms []ArgMatcher) string {
 	return name + "(" + strings.Join(parts, ", ") + ")"
 }
 
-func describeTimes(min, max int) string {
+func describeTimes(least, most int) string {
 	switch {
-	case min == max:
-		return "exactly " + pluralCalls(min)
-	case max == unlimited:
-		return "at least " + pluralCalls(min)
-	case min == 0:
-		return "at most " + pluralCalls(max)
+	case least == most:
+		return "exactly " + pluralCalls(least)
+	case most == unlimited:
+		return "at least " + pluralCalls(least)
+	case least == 0:
+		return "at most " + pluralCalls(most)
 	default:
-		return fmt.Sprintf("between %d and %d calls", min, max)
+		return fmt.Sprintf("between %d and %d calls", least, most)
 	}
 }
 

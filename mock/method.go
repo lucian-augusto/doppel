@@ -132,10 +132,10 @@ func (c *Call[A, R]) Once() *Call[A, R] { return c.Times(1) }
 // AnyTimes allows the stub to be used any number of times, including none.
 func (c *Call[A, R]) AnyTimes() *Call[A, R] { return c.setTimes(0, unlimited) }
 
-func (c *Call[A, R]) setTimes(min, max int) *Call[A, R] {
+func (c *Call[A, R]) setTimes(least, most int) *Call[A, R] {
 	c.method.mu.Lock()
 	defer c.method.mu.Unlock()
-	c.min, c.max = min, max
+	c.min, c.max = least, most
 	return c
 }
 

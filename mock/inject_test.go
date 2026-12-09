@@ -53,7 +53,7 @@ func TestInjectFillsExportedAndUnexportedFields(t *testing.T) {
 func TestInjectedMocksAreStrict(t *testing.T) {
 	ft := runFake(func(ft *fakeT) {
 		svc := Inject[service](ft)
-		svc.Greeter.Greet("bob", 1)
+		_, _ = svc.Greeter.Greet("bob", 1)
 	})
 	wantError(t, ft, `unexpected call to MockGreeter.Greet("bob", 1)`)
 }

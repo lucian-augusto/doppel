@@ -65,12 +65,12 @@ func (v *Verification) markDone() bool {
 	return was
 }
 
-func (v *Verification) check(min, max int) {
+func (v *Verification) check(least, most int) {
 	v.t.Helper()
 	v.markDone()
-	if got := len(v.seqs); got < min || got > max {
+	if got := len(v.seqs); got < least || got > most {
 		v.t.Errorf("doppel: verification failed for %s\n    verified at %s\n    want %s, got %d%s",
-			v.desc, v.site, describeTimes(min, max), got, v.describeActual())
+			v.desc, v.site, describeTimes(least, most), got, v.describeActual())
 	}
 }
 
