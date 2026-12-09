@@ -13,8 +13,11 @@ import (
 	"testing"
 )
 
-// Option configures a mock at construction time.
-type Option func(*config)
+// Option configures a mock, or Inject, Setup and Construct. Create one with
+// Lenient or Use.
+type Option struct {
+	apply func(*config)
+}
 
 type config struct {
 	lenient bool
@@ -24,7 +27,7 @@ type config struct {
 // Lenient makes a mock behave like a Mockito mock: unexpected calls return
 // zero values instead of failing, and stubs are optional unless Times or
 // Once is set explicitly.
-func Lenient() Option { return func(c *config) { c.lenient = true } }
+func Lenient() Option { return Option{func(c *config) { c.lenient = true }} }
 
 // Base holds the state shared by all methods of one mock instance. Generated
 // constructors create it with NewBase and pass it to NewMethod.
@@ -48,7 +51,7 @@ func NewBase(t testing.TB, name string, opts ...Option) *Base {
 	t.Helper()
 	b := &Base{t: t, name: name}
 	for _, o := range opts {
-		o(&b.cfg)
+		o.apply(&b.cfg)
 	}
 	t.Cleanup(b.finish)
 	return b

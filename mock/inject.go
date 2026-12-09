@@ -71,13 +71,13 @@ func Use(v any) Option {
 	if v == nil {
 		panic("doppel: Use(nil): pass a typed value")
 	}
-	return func(c *config) { c.uses = append(c.uses, v) }
+	return Option{func(c *config) { c.uses = append(c.uses, v) }}
 }
 
 func applyOptions(opts []Option) config {
 	var c config
 	for _, o := range opts {
-		o(&c)
+		o.apply(&c)
 	}
 	return c
 }
