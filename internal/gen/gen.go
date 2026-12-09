@@ -390,12 +390,13 @@ type importData struct {
 }
 
 type mockData struct {
-	Name       string // MockOrderRepo
-	Lower      string // mockOrderRepo
-	Iface      string // OrderRepo
-	TParams    string // "[K comparable, V any]" or ""
-	TArgs      string // "[K, V]" or ""
-	Self       string // the mock type as used: "MockStore[K, V]"
+	Name       string   // MockOrderRepo
+	Lower      string   // mockOrderRepo
+	Iface      string   // OrderRepo
+	TParams    string   // "[K comparable, V any]" or ""
+	TArgs      string   // "[K, V]" or ""
+	TNames     []string // the type parameters' names: K, V
+	Self       string   // the mock type as used: "MockStore[K, V]"
 	WhenName   string
 	VerifyName string
 	CallsName  string
@@ -461,7 +462,7 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {
 		for j := range data.Mocks[i].Methods {
-			b.nameParams(&data.Mocks[i].Methods[j])
+			b.nameParams(&data.Mocks[i].Methods[j], data.Mocks[i].TNames)
 		}
 	}
 
@@ -539,6 +540,7 @@ func (b *builder) mock(name string) (mockData, error) {
 			decl = append(decl, tp.Obj().Name()+" "+b.typeString(tp.Constraint()))
 			args = append(args, tp.Obj().Name())
 		}
+		m.TNames = args
 		m.TParams = "[" + strings.Join(decl, ", ") + "]"
 		m.TArgs = "[" + strings.Join(args, ", ") + "]"
 	}
@@ -663,8 +665,13 @@ var reserved = func() map[string]bool {
 	return r
 }()
 
-func (b *builder) nameParams(md *methodData) {
+// nameParams chooses the parameter names used in generated signatures,
+// avoiding the mock's type parameters, imports and reserved names.
+func (b *builder) nameParams(md *methodData, typeParams []string) {
 	taken := map[string]bool{}
+	for _, tp := range typeParams {
+		taken[tp] = true
+	}
 	for i := range md.Params {
 		p := &md.Params[i]
 		name := p.Name

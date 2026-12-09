@@ -73,6 +73,13 @@ type Builtins interface {
 	Wrap(error error, any any) error      //nolint:predeclared // the names under test
 }
 
+// Box has a parameter named like its type parameter.
+//
+//doppel:mock
+type Box[K any] interface {
+	Get(K string) K
+}
+
 // clock is unexported, has an unexported method, and a method whose
 // lower-cased name is a Go keyword.
 //

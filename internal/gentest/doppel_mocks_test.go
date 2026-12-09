@@ -1553,6 +1553,127 @@ func (c MockBuiltinsCalls) Wrap() []MockBuiltinsWrapArgs {
 	return c.m.wrap.Calls()
 }
 
+// MockBox is a strict mock of Box. Stub calls with When(),
+// check them afterwards with Verify() and read them with Calls().
+type MockBox[K any] struct {
+	get *mock.Method[MockBoxGetArgs[K], mockBoxGetRets[K]]
+}
+
+// MockBoxGetArgs holds the arguments of one Get call.
+type MockBoxGetArgs[K any] struct {
+	K string
+}
+
+type mockBoxGetRets[K any] struct {
+	R0 K
+}
+
+// NewMockBox creates a MockBox whose expectations are checked when t ends.
+func NewMockBox[K any](t testing.TB, opts ...mock.Option) *MockBox[K] {
+	t.Helper()
+	var _ Box[K] = (*MockBox[K])(nil)
+	b := mock.NewBase(t, "MockBox", opts...)
+	return &MockBox[K]{
+		get: mock.NewMethod[MockBoxGetArgs[K], mockBoxGetRets[K]](b, "Get", []string{"K"},
+			func(a MockBoxGetArgs[K]) []any { return []any{a.K} }),
+	}
+}
+
+func (m *MockBox[K]) Get(p0 string) K {
+	m.get.T().Helper()
+	r := m.get.Invoke(MockBoxGetArgs[K]{K: p0})
+	return r.R0
+}
+
+// When starts a stub: m.When().Method(args).Return(results).
+func (m *MockBox[K]) When() MockBoxWhen[K] { return MockBoxWhen[K]{m} }
+
+// MockBoxWhen registers stubs for MockBox.
+type MockBoxWhen[K any] struct{ m *MockBox[K] }
+
+// Get stubs calls to Get with exactly these arguments.
+func (w MockBoxWhen[K]) Get(p0 string) *MockBoxGetCall[K] {
+	return &MockBoxGetCall[K]{w.m.get.Expect(mock.Value(p0))}
+}
+
+// GetMatching stubs calls to Get whose arguments satisfy the matchers.
+func (w MockBoxWhen[K]) GetMatching(p0 mock.Matcher[string]) *MockBoxGetCall[K] {
+	return &MockBoxGetCall[K]{w.m.get.Expect(mock.ArgOf(p0))}
+}
+
+// MockBoxGetCall configures a stub of Get.
+type MockBoxGetCall[K any] struct {
+	c *mock.Call[MockBoxGetArgs[K], mockBoxGetRets[K]]
+}
+
+// Return sets the results the stub answers with.
+func (c *MockBoxGetCall[K]) Return(r0 K) *MockBoxGetCall[K] {
+	c.c.Return(mockBoxGetRets[K]{r0})
+	return c
+}
+
+// Do makes the stub answer by calling fn with the call's arguments.
+func (c *MockBoxGetCall[K]) Do(fn func(p0 string) K) *MockBoxGetCall[K] {
+	c.c.Do(func(a MockBoxGetArgs[K]) mockBoxGetRets[K] {
+		r0 := fn(a.K)
+		return mockBoxGetRets[K]{r0}
+	})
+	return c
+}
+
+// Times requires exactly n calls; later calls fall through to the next stub.
+func (c *MockBoxGetCall[K]) Times(n int) *MockBoxGetCall[K] {
+	c.c.Times(n)
+	return c
+}
+
+// Once requires exactly one call.
+func (c *MockBoxGetCall[K]) Once() *MockBoxGetCall[K] {
+	c.c.Once()
+	return c
+}
+
+// AnyTimes allows any number of calls, including none.
+func (c *MockBoxGetCall[K]) AnyTimes() *MockBoxGetCall[K] {
+	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockBoxGetCall[K]) Delay(d time.Duration) *MockBoxGetCall[K] {
+	c.c.Delay(d)
+	return c
+}
+
+// Verify checks calls already received: m.Verify().Method(args).Once().
+func (m *MockBox[K]) Verify() MockBoxVerify[K] { return MockBoxVerify[K]{m} }
+
+// MockBoxVerify checks the calls MockBox received.
+type MockBoxVerify[K any] struct{ m *MockBox[K] }
+
+// Get checks calls to Get with exactly these arguments.
+func (v MockBoxVerify[K]) Get(p0 string) *mock.Verification {
+	return v.m.get.Verify(mock.Value(p0))
+}
+
+// GetMatching checks calls to Get whose arguments satisfy the matchers.
+func (v MockBoxVerify[K]) GetMatching(p0 mock.Matcher[string]) *mock.Verification {
+	return v.m.get.Verify(mock.ArgOf(p0))
+}
+
+// Calls returns the typed arguments of every call received.
+func (m *MockBox[K]) Calls() MockBoxCalls[K] { return MockBoxCalls[K]{m} }
+
+// MockBoxCalls gives typed access to the calls MockBox received.
+type MockBoxCalls[K any] struct{ m *MockBox[K] }
+
+// Get returns the arguments of every Get call, in order.
+func (c MockBoxCalls[K]) Get() []MockBoxGetArgs[K] {
+	return c.m.get.Calls()
+}
+
 // MockClock is a strict mock of clock. Stub calls with When(),
 // check them afterwards with Verify() and read them with Calls().
 type MockClock struct {

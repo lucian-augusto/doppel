@@ -200,3 +200,14 @@ func TestParametersNamedLikeBuiltins(t *testing.T) {
 		t.Errorf("Log call = %+v", got)
 	}
 }
+
+func TestParameterNamedLikeTypeParameter(t *testing.T) {
+	b := NewMockBox[int](t)
+	b.When().Get("k").Return(7)
+	if got := b.Get("k"); got != 7 {
+		t.Errorf("Get = %d, want 7", got)
+	}
+	if got := b.Calls().Get()[0].K; got != "k" {
+		t.Errorf("recorded K = %q", got)
+	}
+}
