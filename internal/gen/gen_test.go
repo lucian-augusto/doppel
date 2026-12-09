@@ -53,6 +53,7 @@ func TestErrors(t *testing.T) {
 		{"Clash", "methods Find and FindMatching would generate the same helper FindMatching"},
 		{"CaseClash", "would generate the same type names"},
 		{"Empty", "has no methods"},
+		{"Alias", "is a type alias: mock the interface it refers to"},
 		{"Missing", "interface Missing not found"},
 		{"NotAnInterface", "interface NotAnInterface not found"},
 	}
@@ -70,5 +71,27 @@ func TestNoInterfacesSelected(t *testing.T) {
 	_, err := Generate(Config{Dir: "testdata/errs"})
 	if err == nil || !strings.Contains(err.Error(), "no interfaces to mock") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDirectiveSelection(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/selection"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files[0].Mocks, ","); got != "MockGrouped,MockSolo" {
+		t.Errorf("mocks = %s, want MockGrouped,MockSolo", got)
+	}
+}
+
+func TestLoadErrors(t *testing.T) {
+	_, err := Generate(Config{Dir: "testdata/broken"})
+	if err == nil || !strings.Contains(err.Error(), "load packages") || !strings.Contains(err.Error(), "Missing") {
+		t.Errorf("err = %v, want a load error naming Missing", err)
+	}
+
+	_, err = Generate(Config{Dir: "testdata/does-not-exist"})
+	if err == nil {
+		t.Error("loading a missing directory succeeded")
 	}
 }

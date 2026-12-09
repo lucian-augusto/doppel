@@ -180,6 +180,7 @@ type mockData struct {
 	Iface      string // OrderRepo
 	TParams    string // "[K comparable, V any]" or ""
 	TArgs      string // "[K, V]" or ""
+	Self       string // the mock type as used: "MockStore[K, V]"
 	WhenName   string
 	VerifyName string
 	CallsName  string
@@ -187,12 +188,17 @@ type mockData struct {
 }
 
 type methodData struct {
-	Name     string // Find
-	TName    string // Find, upper-cased for use in type names
-	Field    string // find
-	Params   []paramData
-	Results  []string // result types
-	Variadic bool
+	Name  string // Find
+	TName string // Find, upper-cased for use in type names
+	Field string // find
+	// Generated type names, bare (for declarations) and as used, with the
+	// mock's type arguments: MockOrderRepoFindArgs, mockOrderRepoFindRets,
+	// MockOrderRepoFindCall.
+	ArgsName, RetsName, CallName string
+	Args, Rets, Call             string
+	Params                       []paramData
+	Results                      []string // result types
+	Variadic                     bool
 	// CtxField and CtxType are set when the first parameter is a
 	// context.Context, so Delay can end when it is cancelled.
 	CtxField string
@@ -283,6 +289,12 @@ func (b *builder) mock(name string) (mockData, error) {
 	if !ok {
 		return mockData{}, fmt.Errorf("not a type")
 	}
+	if _, ok := obj.Type().(*types.Alias); ok {
+		return mockData{}, fmt.Errorf(
+			"is a type alias: mock the interface it refers to, or make it a defined type (type %s interface{...})",
+			name,
+		)
+	}
 	named, ok := obj.Type().(*types.Named)
 	if !ok {
 		return mockData{}, fmt.Errorf("not a named type")
@@ -315,6 +327,7 @@ func (b *builder) mock(name string) (mockData, error) {
 		m.TParams = "[" + strings.Join(decl, ", ") + "]"
 		m.TArgs = "[" + strings.Join(args, ", ") + "]"
 	}
+	m.Self = m.Name + m.TArgs
 
 	methodNames := map[string]bool{}
 	for fn := range iface.Methods() {
@@ -330,7 +343,11 @@ func (b *builder) mock(name string) (mockData, error) {
 	for fn := range iface.Methods() {
 		tn := upperFirst(fn.Name())
 		if other, ok := tnames[tn]; ok {
-			return mockData{}, fmt.Errorf("methods %s and %s would generate the same type names; rename one of them", other, fn.Name())
+			return mockData{}, fmt.Errorf(
+				"methods %s and %s would generate the same type names; rename one of them",
+				other,
+				fn.Name(),
+			)
 		}
 		tnames[tn] = fn.Name()
 	}
@@ -342,6 +359,10 @@ func (b *builder) mock(name string) (mockData, error) {
 				fn.Name(), fn.Pkg().Path())
 		}
 		md := b.method(fn)
+		md.ArgsName = m.Name + md.TName + "Args"
+		md.RetsName = m.Lower + md.TName + "Rets"
+		md.CallName = m.Name + md.TName + "Call"
+		md.Args, md.Rets, md.Call = md.ArgsName+m.TArgs, md.RetsName+m.TArgs, md.CallName+m.TArgs
 		md.Field = uniqueName(lowerFirst(fn.Name()), func(s string) bool {
 			return token.IsKeyword(s) || methodNames[s] || fields[s]
 		})
@@ -358,8 +379,12 @@ func (b *builder) mock(name string) (mockData, error) {
 				continue
 			}
 			if helpers[h] {
-				return mockData{}, fmt.Errorf("methods %s and %sMatching would generate the same helper %s; rename one of them",
-					strings.TrimSuffix(h, "Matching"), strings.TrimSuffix(h, "Matching"), h)
+				return mockData{}, fmt.Errorf(
+					"methods %s and %sMatching would generate the same helper %s; rename one of them",
+					strings.TrimSuffix(h, "Matching"),
+					strings.TrimSuffix(h, "Matching"),
+					h,
+				)
 			}
 			helpers[h] = true
 		}

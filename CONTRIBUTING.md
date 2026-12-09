@@ -1,0 +1,52 @@
+# Contributing to doppel
+
+## Setup
+
+Tool versions are pinned in `.tool-versions`. With [asdf](https://asdf-vm.com):
+
+```sh
+asdf plugin add golang
+asdf plugin add golangci-lint
+asdf install
+```
+
+## Before you push
+
+```sh
+go generate ./...        # regenerate mocks after changing an interface or the generator
+golangci-lint fmt        # format
+golangci-lint run        # lint
+go test -race ./...      # test
+```
+
+CI runs the linters and the tests (with `-race`, on the minimum and latest Go versions).
+A test also fails if a checked-in generated file is out of date.
+
+## Code style
+
+- **Lines are at most 120 characters.** `golangci-lint fmt` wraps long lines for you.
+- **When a signature or call doesn't fit, put one parameter or argument per line**,
+  with a trailing comma:
+
+  ```go
+  func Construct[T any](
+  	t testing.TB,
+  	ctor any,
+  	opts ...Option,
+  ) (T, *Mocks) {
+  ```
+
+  If it fits in 120 characters, keep it on one line.
+- **Long string literals** can't be wrapped automatically: split them with `+` at a
+  natural break, such as after a `\n`.
+- Don't shadow builtins (`min`, `max`, `len`, `error`...), and check or explicitly
+  discard (`_ =`) every error.
+- A `//nolint` directive must name the linter and say why.
+- Generated files (`doppel_mocks_test.go`) are never edited by hand.
+
+## Commits and pull requests
+
+- Work on a branch and open a pull request against `main`.
+- Keep commits small and focused. Each commit should build and pass the linters and
+  tests on its own.
+- Write commit subjects in the imperative mood: "Add mock.Setup", not "Added mock.Setup".

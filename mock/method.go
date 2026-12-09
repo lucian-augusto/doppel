@@ -132,10 +132,10 @@ func (c *Call[A, R]) Once() *Call[A, R] { return c.Times(1) }
 // AnyTimes allows the stub to be used any number of times, including none.
 func (c *Call[A, R]) AnyTimes() *Call[A, R] { return c.setTimes(0, unlimited) }
 
-func (c *Call[A, R]) setTimes(min, max int) *Call[A, R] {
+func (c *Call[A, R]) setTimes(least, most int) *Call[A, R] {
 	c.method.mu.Lock()
 	defer c.method.mu.Unlock()
-	c.min, c.max = min, max
+	c.min, c.max = least, most
 	return c
 }
 
@@ -170,9 +170,14 @@ func (m *Method[A, R]) Invoke(args A) R {
 		delay = chosen.delay
 	case exhausted != nil:
 		exhausted.count++
-		failure = fmt.Sprintf("doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
-			describeCall(m.fullName(), vals), site, exhausted.site,
-			describeTimes(exhausted.min, exhausted.max), exhausted.count)
+		failure = fmt.Sprintf(
+			"doppel: too many calls to %s\n    called from %s\n    stub (%s) wants %s; this is call %d",
+			describeCall(m.fullName(), vals),
+			site,
+			exhausted.site,
+			describeTimes(exhausted.min, exhausted.max),
+			exhausted.count,
+		)
 	case !m.base.cfg.lenient:
 		failure = m.unexpectedLocked(vals, site)
 	}

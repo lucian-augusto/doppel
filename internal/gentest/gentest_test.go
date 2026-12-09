@@ -19,7 +19,11 @@ func TestVariadicAndNoResults(t *testing.T) {
 
 	l.When().Log(1, "plain")                 // no variadic args
 	l.When().Log(2, "with args", "user", 42) // exact variadic args
-	l.When().LogMatching(mock.Eq(3), mock.Any[string](), mock.That("two args", func(a []any) bool { return len(a) == 2 }))
+	l.When().LogMatching(
+		mock.Eq(3),
+		mock.Any[string](),
+		mock.That("two args", func(a []any) bool { return len(a) == 2 }),
+	)
 
 	var seen []string
 	l.When().LogMatching(mock.Eq(4), mock.Any[string](), mock.Any[[]any]()).
@@ -84,7 +88,12 @@ func TestUnnamedAndReservedParameterNames(t *testing.T) {
 	w := NewMockWeird(t)
 	boom := errors.New("boom")
 	w.When().Do("x", 1).Return(boom)
-	w.When().ApplyMatching(mock.Any[map[string]int](), mock.Any[io.Reader](), mock.Any[func() error](), mock.Eq(othermock.Thing{ID: 9}))
+	w.When().ApplyMatching(
+		mock.Any[map[string]int](),
+		mock.Any[io.Reader](),
+		mock.Any[func() error](),
+		mock.Eq(othermock.Thing{ID: 9}),
+	)
 	w.When().Blank("", 0).Return(true)
 	w.When().PingMatching(mock.Any[context.Context]()).Return(nil)
 
@@ -161,4 +170,17 @@ func TestGeneratedDelayHonoursContext(t *testing.T) {
 			t.Errorf("returned after %s, want 10s", elapsed)
 		}
 	})
+}
+
+func TestCollidingParameterNames(t *testing.T) {
+	c := NewMockCollide(t)
+	c.When().Mix("s", 1, true, 2.5).Return("ok")
+
+	if got := c.Mix("s", 1, true, 2.5); got != "ok" {
+		t.Errorf("Mix = %q", got)
+	}
+	args := c.Calls().Mix()[0]
+	if args.A != "s" || args.A_ != 1 || !args.A__ || args.A_2 != 2.5 {
+		t.Errorf("args = %+v", args)
+	}
 }

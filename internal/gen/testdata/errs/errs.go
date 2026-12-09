@@ -19,3 +19,5 @@ type CaseClash interface {
 type Empty interface{}
 
 type NotAnInterface struct{}
+
+type Alias = interface{ M() }

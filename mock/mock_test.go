@@ -158,7 +158,7 @@ func TestUnexpectedCallReportsClosestStub(t *testing.T) {
 	g.on(Eq("bob"), Eq(1)).AnyTimes()
 	g.on(Eq("alice"), Eq(2)).AnyTimes()
 
-	g.Greet("alice", 3)
+	_, _ = g.Greet("alice", 3)
 	ft.finish()
 
 	wantError(t, ft,
@@ -172,7 +172,7 @@ func TestUnexpectedCallWithNoStubs(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
 
-	g.Greet("bob", 1)
+	_, _ = g.Greet("bob", 1)
 	ft.finish()
 
 	wantError(t, ft, `unexpected call to MockGreeter.Greet("bob", 1)`, "no stubs registered for Greet")
@@ -184,7 +184,7 @@ func TestMissingCallReportedAtCleanup(t *testing.T) {
 	g.on(Eq("bob"), Any[int]()).Return(ret("hi", nil))
 	g.on(Eq("alice"), Any[int]()).AnyTimes()
 
-	g.Greet("alice", 1)
+	_, _ = g.Greet("alice", 1)
 	if errs := ft.errors(); len(errs) != 0 {
 		t.Fatalf("failed before cleanup: %v", errs)
 	}
@@ -213,7 +213,7 @@ func TestSequentialStubs(t *testing.T) {
 	}
 	wantNoErrors(t, ft)
 
-	g.Greet("x", 1) // a fourth call exceeds every stub
+	_, _ = g.Greet("x", 1) // a fourth call exceeds every stub
 	ft.finish()
 	wantError(t, ft, `too many calls to MockGreeter.Greet("x", 1)`, "wants exactly 1 call; this is call 2")
 }
@@ -264,9 +264,9 @@ func TestCaptorRecordsOnlyAnsweredCalls(t *testing.T) {
 	g.on(names, Eq(1)).AnyTimes()
 	g.on(Any[string](), Eq(2)).AnyTimes()
 
-	g.Greet("a", 1)
-	g.Greet("b", 2) // answered by the second stub: not captured
-	g.Greet("c", 1)
+	_, _ = g.Greet("a", 1)
+	_, _ = g.Greet("b", 2) // answered by the second stub: not captured
+	_, _ = g.Greet("c", 1)
 	ft.finish()
 
 	if got := names.All(); fmt.Sprint(got) != "[a c]" {
@@ -281,8 +281,8 @@ func TestCaptorRecordsOnlyAnsweredCalls(t *testing.T) {
 func TestVerifyTimes(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.Greet("bob", 1)
-	g.Greet("bob", 2)
+	_, _ = g.Greet("bob", 1)
+	_, _ = g.Greet("bob", 2)
 
 	g.verify(Eq("bob"), Any[int]()).Times(2)
 	g.verify(Eq("alice"), Any[int]()).Never()
@@ -302,7 +302,7 @@ func TestVerifyTimes(t *testing.T) {
 func TestUnfinishedVerifyDefaultsToAtLeastOnce(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.Greet("bob", 1)
+	_, _ = g.Greet("bob", 1)
 
 	g.verify(Eq("bob"), Any[int]())   // satisfied
 	g.verify(Eq("alice"), Any[int]()) // not satisfied
@@ -314,9 +314,9 @@ func TestUnfinishedVerifyDefaultsToAtLeastOnce(t *testing.T) {
 func TestInOrder(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.Greet("first", 1)
-	g.Greet("other", 1)
-	g.Greet("second", 1)
+	_, _ = g.Greet("first", 1)
+	_, _ = g.Greet("other", 1)
+	_, _ = g.Greet("second", 1)
 
 	InOrder(ft,
 		g.verify(Eq("first"), Any[int]()),
@@ -333,8 +333,8 @@ func TestInOrder(t *testing.T) {
 func TestInOrderAcrossMocks(t *testing.T) {
 	ft := &fakeT{}
 	a, b := newGreeter(ft, Lenient()), newGreeter(ft, Lenient())
-	b.Greet("b", 1)
-	a.Greet("a", 1)
+	_, _ = b.Greet("b", 1)
+	_, _ = a.Greet("a", 1)
 
 	InOrder(ft, b.verify(Any[string](), Any[int]()), a.verify(Any[string](), Any[int]()))
 	ft.finish()
@@ -344,8 +344,8 @@ func TestInOrderAcrossMocks(t *testing.T) {
 func TestCallsReturnsTypedArguments(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.Greet("a", 1)
-	g.Greet("b", 2)
+	_, _ = g.Greet("a", 1)
+	_, _ = g.Greet("b", 2)
 
 	calls := g.greet.Calls()
 	if len(calls) != 2 || calls[1] != (greetArgs{"b", 2}) {
@@ -367,7 +367,13 @@ func TestMatchers(t *testing.T) {
 		desc string
 		str  string
 	}{
-		{"Eq deep equal", Eq(pair{[]int{1}, map[string]int{"x": 1}}).Matches(pair{[]int{1}, map[string]int{"x": 1}}), true, "", ""},
+		{
+			"Eq deep equal",
+			Eq(pair{[]int{1}, map[string]int{"x": 1}}).Matches(pair{[]int{1}, map[string]int{"x": 1}}),
+			true,
+			"",
+			"",
+		},
 		{"Eq differs", Eq(pair{A: []int{1}}).Matches(pair{A: []int{2}}), false, "", ""},
 		{"Any", Any[int]().Matches(42), true, Any[int]().String(), "Any[int]"},
 		{"That true", nonEmpty.Matches("x"), true, nonEmpty.String(), `That("non-empty")`},
@@ -410,7 +416,7 @@ func TestConcurrentCalls(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i := range 100 {
-		wg.Go(func() { g.Greet(fmt.Sprint(i), i) })
+		wg.Go(func() { _, _ = g.Greet(fmt.Sprint(i), i) })
 	}
 	wg.Wait()
 	ft.finish()

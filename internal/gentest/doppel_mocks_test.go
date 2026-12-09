@@ -1215,6 +1215,130 @@ func (c MockSchedulerCalls) When() []MockSchedulerWhenArgs {
 	return c.m.when.Calls()
 }
 
+// MockCollide is a strict mock of Collide. Stub calls with When(),
+// check them afterwards with Verify() and read them with Calls().
+type MockCollide struct {
+	mix *mock.Method[MockCollideMixArgs, mockCollideMixRets]
+}
+
+// MockCollideMixArgs holds the arguments of one Mix call.
+type MockCollideMixArgs struct {
+	A   string
+	A_  int
+	A__ bool
+	A_2 float64
+}
+
+type mockCollideMixRets struct {
+	R0 string
+}
+
+// NewMockCollide creates a MockCollide whose expectations are checked when t ends.
+func NewMockCollide(t testing.TB, opts ...mock.Option) *MockCollide {
+	t.Helper()
+	var _ Collide = (*MockCollide)(nil)
+	b := mock.NewBase(t, "MockCollide", opts...)
+	return &MockCollide{
+		mix: mock.NewMethod[MockCollideMixArgs, mockCollideMixRets](b, "Mix", []string{"a", "A", "a_", "A_"},
+			func(a MockCollideMixArgs) []any { return []any{a.A, a.A_, a.A__, a.A_2} }),
+	}
+}
+
+func (m *MockCollide) Mix(p0 string, A int, a_ bool, A_ float64) string {
+	m.mix.T().Helper()
+	r := m.mix.Invoke(MockCollideMixArgs{A: p0, A_: A, A__: a_, A_2: A_})
+	return r.R0
+}
+
+// When starts a stub: m.When().Method(args).Return(results).
+func (m *MockCollide) When() MockCollideWhen { return MockCollideWhen{m} }
+
+// MockCollideWhen registers stubs for MockCollide.
+type MockCollideWhen struct{ m *MockCollide }
+
+// Mix stubs calls to Mix with exactly these arguments.
+func (w MockCollideWhen) Mix(p0 string, A int, a_ bool, A_ float64) *MockCollideMixCall {
+	return &MockCollideMixCall{w.m.mix.Expect(mock.Value(p0), mock.Value(A), mock.Value(a_), mock.Value(A_))}
+}
+
+// MixMatching stubs calls to Mix whose arguments satisfy the matchers.
+func (w MockCollideWhen) MixMatching(p0 mock.Matcher[string], A mock.Matcher[int], a_ mock.Matcher[bool], A_ mock.Matcher[float64]) *MockCollideMixCall {
+	return &MockCollideMixCall{w.m.mix.Expect(mock.ArgOf(p0), mock.ArgOf(A), mock.ArgOf(a_), mock.ArgOf(A_))}
+}
+
+// MockCollideMixCall configures a stub of Mix.
+type MockCollideMixCall struct {
+	c *mock.Call[MockCollideMixArgs, mockCollideMixRets]
+}
+
+// Return sets the results the stub answers with.
+func (c *MockCollideMixCall) Return(r0 string) *MockCollideMixCall {
+	c.c.Return(mockCollideMixRets{r0})
+	return c
+}
+
+// Do makes the stub answer by calling fn with the call's arguments.
+func (c *MockCollideMixCall) Do(fn func(p0 string, A int, a_ bool, A_ float64) string) *MockCollideMixCall {
+	c.c.Do(func(a MockCollideMixArgs) mockCollideMixRets {
+		r0 := fn(a.A, a.A_, a.A__, a.A_2)
+		return mockCollideMixRets{r0}
+	})
+	return c
+}
+
+// Times requires exactly n calls; later calls fall through to the next stub.
+func (c *MockCollideMixCall) Times(n int) *MockCollideMixCall {
+	c.c.Times(n)
+	return c
+}
+
+// Once requires exactly one call.
+func (c *MockCollideMixCall) Once() *MockCollideMixCall {
+	c.c.Once()
+	return c
+}
+
+// AnyTimes allows any number of calls, including none.
+func (c *MockCollideMixCall) AnyTimes() *MockCollideMixCall {
+	c.c.AnyTimes()
+	return c
+}
+
+// Delay makes the stub wait d before answering. If the call's context is
+// cancelled first, it returns early with the context's error. Inside
+// clock.Test the wait takes no real time.
+func (c *MockCollideMixCall) Delay(d time.Duration) *MockCollideMixCall {
+	c.c.Delay(d)
+	return c
+}
+
+// Verify checks calls already received: m.Verify().Method(args).Once().
+func (m *MockCollide) Verify() MockCollideVerify { return MockCollideVerify{m} }
+
+// MockCollideVerify checks the calls MockCollide received.
+type MockCollideVerify struct{ m *MockCollide }
+
+// Mix checks calls to Mix with exactly these arguments.
+func (v MockCollideVerify) Mix(p0 string, A int, a_ bool, A_ float64) *mock.Verification {
+	return v.m.mix.Verify(mock.Value(p0), mock.Value(A), mock.Value(a_), mock.Value(A_))
+}
+
+// MixMatching checks calls to Mix whose arguments satisfy the matchers.
+func (v MockCollideVerify) MixMatching(p0 mock.Matcher[string], A mock.Matcher[int], a_ mock.Matcher[bool], A_ mock.Matcher[float64]) *mock.Verification {
+	return v.m.mix.Verify(mock.ArgOf(p0), mock.ArgOf(A), mock.ArgOf(a_), mock.ArgOf(A_))
+}
+
+// Calls returns the typed arguments of every call received.
+func (m *MockCollide) Calls() MockCollideCalls { return MockCollideCalls{m} }
+
+// MockCollideCalls gives typed access to the calls MockCollide received.
+type MockCollideCalls struct{ m *MockCollide }
+
+// Mix returns the arguments of every Mix call, in order.
+func (c MockCollideCalls) Mix() []MockCollideMixArgs {
+	return c.m.mix.Calls()
+}
+
 // MockClock is a strict mock of clock. Stub calls with When(),
 // check them afterwards with Verify() and read them with Calls().
 type MockClock struct {
@@ -1409,5 +1533,6 @@ func init() {
 	mock.Register[Stream](NewMockStream)
 	mock.Register[Weird](NewMockWeird)
 	mock.Register[Scheduler](NewMockScheduler)
+	mock.Register[Collide](NewMockCollide)
 	mock.Register[clock](NewMockClock)
 }

@@ -157,7 +157,10 @@ func Inject[T any](t testing.TB, opts ...Option) *T {
 	cfg := applyOptions(opts)
 	v := reflect.New(typ)
 	if n := fillStruct(t, v.Elem(), cfg, opts, nil); n == 0 {
-		t.Fatalf("doppel: Inject[%s]: no field could be filled: no registered mock or Use value matches any field type", typ)
+		t.Fatalf(
+			"doppel: Inject[%s]: no field could be filled: no registered mock or Use value matches any field type",
+			typ,
+		)
 	}
 	return v.Interface().(*T)
 }
@@ -323,7 +326,14 @@ func Construct[T any](t testing.TB, ctor any, opts ...Option) (T, *Mocks) {
 	errorType := reflect.TypeFor[error]()
 	if ct.NumOut() == 0 || ct.NumOut() > 2 || !ct.Out(0).AssignableTo(want) ||
 		(ct.NumOut() == 2 && ct.Out(1) != errorType) {
-		t.Fatalf("doppel: Construct[%s]: %s has type %s; want a function returning %s or (%s, error)", want, name, ct, want, want)
+		t.Fatalf(
+			"doppel: Construct[%s]: %s has type %s; want a function returning %s or (%s, error)",
+			want,
+			name,
+			ct,
+			want,
+			want,
+		)
 		return result, ms
 	}
 
@@ -344,8 +354,14 @@ func Construct[T any](t testing.TB, ctor any, opts ...Option) (T, *Mocks) {
 			ms.list = append(ms.list, m)
 			args[i] = reflect.ValueOf(m)
 		} else {
-			t.Fatalf("doppel: Construct[%s]: cannot provide parameter %d (%s) of %s: pass mock.Use(value) or generate a mock for it",
-				want, i+1, pt, name)
+			t.Fatalf(
+				"doppel: Construct[%s]: cannot provide parameter %d (%s) of %s: "+
+					"pass mock.Use(value) or generate a mock for it",
+				want,
+				i+1,
+				pt,
+				name,
+			)
 			return result, ms
 		}
 	}

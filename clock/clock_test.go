@@ -41,3 +41,18 @@ func TestRealClock(t *testing.T) {
 		<-tm.C()
 	})
 }
+
+func TestRealTickerReset(t *testing.T) {
+	Test(t, func(t *testing.T) {
+		c := Real()
+		tk := c.NewTicker(time.Hour)
+		defer tk.Stop()
+		tk.Reset(time.Second)
+
+		start := c.Now()
+		<-tk.C()
+		if got := c.Since(start); got != time.Second {
+			t.Errorf("first tick after %s, want 1s", got)
+		}
+	})
+}

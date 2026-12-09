@@ -30,113 +30,115 @@ func init() {
 // check them afterwards with {{.VerifyName}}() and read them with {{.CallsName}}().
 type {{.Name}}{{.TParams}} struct {
 {{- range .Methods}}
-	{{.Field}} *mock.Method[{{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}, {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}]
+	{{.Field}} *mock.Method[{{.Args}}, {{.Rets}}]
 {{- end}}
 }
 {{range .Methods}}
-// {{$mock.Name}}{{.TName}}Args holds the arguments of one {{.Name}} call.
-type {{$mock.Name}}{{.TName}}Args{{$mock.TParams}} struct {
+// {{.ArgsName}} holds the arguments of one {{.Name}} call.
+type {{.ArgsName}}{{$mock.TParams}} struct {
 {{- range .Params}}
 	{{.Field}} {{.FieldType}}
 {{- end}}
 }
 
-type {{$mock.Lower}}{{.TName}}Rets{{$mock.TParams}} struct {
+type {{.RetsName}}{{$mock.TParams}} struct {
 {{- range $i, $r := .Results}}
 	R{{$i}} {{$r}}
 {{- end}}
 }
 {{end}}
 // New{{.Name}} creates a {{.Name}} whose expectations are checked when t ends.
-func New{{.Name}}{{.TParams}}(t testing.TB, opts ...mock.Option) *{{.Name}}{{.TArgs}} {
+func New{{.Name}}{{.TParams}}(t testing.TB, opts ...mock.Option) *{{.Self}} {
 	t.Helper()
-	var _ {{.Iface}}{{.TArgs}} = (*{{.Name}}{{.TArgs}})(nil)
+	var _ {{.Iface}}{{.TArgs}} = (*{{.Self}})(nil)
 	b := mock.NewBase(t, "{{.Name}}", opts...)
-	return &{{.Name}}{{.TArgs}}{
+	return &{{.Self}}{
 {{- range .Methods}}
-		{{.Field}}: mock.NewMethod[{{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}, {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}](b, "{{.Name}}", []string{ {{- paramNames .Params -}} },
-			func({{if .Params}}a{{else}}_{{end}} {{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}) []any { return {{if .Params}}[]any{ {{- flatten .Params -}} }{{else}}nil{{end}} })
+		{{.Field}}: mock.NewMethod[{{.Args}}, {{.Rets}}](b, "{{.Name}}", []string{ {{- paramNames .Params -}} },
+			func({{if .Params}}a{{else}}_{{end}} {{.Args}}) []any {
+				{{- " "}}return {{if .Params}}[]any{ {{- flatten .Params -}} }{{else}}nil{{end}} })
 {{- if .CtxField}}.
-			WithContext(func(a {{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}) {{.CtxType}} { return a.{{.CtxField}} },
-				{{if ge .ErrResult 0}}func(err error) {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}} { return {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}{R{{.ErrResult}}: err} }{{else}}nil{{end}})
+			WithContext(func(a {{.Args}}) {{.CtxType}} { return a.{{.CtxField}} },
+				{{if ge .ErrResult 0}}func(err error) {{.Rets}} { return {{.Rets}}{R{{.ErrResult}}: err} }
+				{{- else}}nil{{end}})
 {{- end}},
 {{- end}}
 	}
 }
 {{range .Methods}}
-func (m *{{$mock.Name}}{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) {{results .Results}} {
+func (m *{{$mock.Self}}) {{.Name}}({{sig .Params}}) {{results .Results}} {
 	m.{{.Field}}.T().Helper()
 {{- if .Variadic}}{{$p := last .Params}}
 	if len({{$p.Name}}) == 0 {
 		{{$p.Name}} = nil
 	}
 {{- end}}
-	{{if .Results}}r := {{end}}m.{{.Field}}.Invoke({{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}{ {{- argsLit .Params -}} })
+	{{if .Results}}r := {{end}}m.{{.Field}}.Invoke({{.Args}}{ {{- argsLit .Params -}} })
 {{- if .Results}}
 	return {{retFields .Results}}
 {{- end}}
 }
 {{end}}
 // {{.WhenName}} starts a stub: m.{{.WhenName}}().Method(args).Return(results).
-func (m *{{.Name}}{{.TArgs}}) {{.WhenName}}() {{.Name}}When{{.TArgs}} { return {{.Name}}When{{.TArgs}}{m} }
+func (m *{{.Self}}) {{.WhenName}}() {{.Name}}When{{.TArgs}} { return {{.Name}}When{{.TArgs}}{m} }
 
 // {{.Name}}When registers stubs for {{.Name}}.
-type {{.Name}}When{{.TParams}} struct{ m *{{.Name}}{{.TArgs}} }
+type {{.Name}}When{{.TParams}} struct{ m *{{.Self}} }
 {{range .Methods}}
 // {{.Name}} stubs calls to {{.Name}} with exactly these arguments.
-func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
+func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) *{{.Call}} {
 {{- if .Variadic}}{{$p := last .Params}}
 	if len({{$p.Name}}) == 0 {
 		{{$p.Name}} = nil
 	}
 {{- end}}
-	return &{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}{w.m.{{.Field}}.Expect({{values .Params}})}
+	return &{{.Call}}{w.m.{{.Field}}.Expect({{values .Params}})}
 }
 {{if .Params}}
 // {{.Name}}Matching stubs calls to {{.Name}} whose arguments satisfy the matchers.
-func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}Matching({{matchSig .Params}}) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
-	return &{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}{w.m.{{.Field}}.Expect({{argOfs .Params}})}
+func (w {{$mock.Name}}When{{$mock.TArgs}}) {{.Name}}Matching({{matchSig .Params}}) *{{.Call}} {
+	return &{{.Call}}{w.m.{{.Field}}.Expect({{argOfs .Params}})}
 }
 {{end}}
-// {{$mock.Name}}{{.TName}}Call configures a stub of {{.Name}}.
-type {{$mock.Name}}{{.TName}}Call{{$mock.TParams}} struct {
-	c *mock.Call[{{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}, {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}]
+// {{.CallName}} configures a stub of {{.Name}}.
+type {{.CallName}}{{$mock.TParams}} struct {
+	c *mock.Call[{{.Args}}, {{.Rets}}]
 }
 {{if .Results}}
 // Return sets the results the stub answers with.
-func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Return({{retParams .Results}}) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
-	c.c.Return({{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}{ {{- retVars .Results -}} })
+func (c *{{.Call}}) Return({{retParams .Results}}) *{{.Call}} {
+	c.c.Return({{.Rets}}{ {{- retVars .Results -}} })
 	return c
 }
 {{end}}
 // Do makes the stub answer by calling fn with the call's arguments.
-func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Do(fn func({{sig .Params}}) {{results .Results}}) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
-	c.c.Do(func({{if .Params}}a{{else}}_{{end}} {{$mock.Name}}{{.TName}}Args{{$mock.TArgs}}) {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}} {
+func (c *{{.Call}}) Do(fn func({{sig .Params}}) {{results .Results}}) *{{.Call}} {
+	c.c.Do(func({{if .Params}}a{{else}}_{{end}} {{.Args}}) {{.Rets}} {
 {{- if .Results}}
 		{{retVars .Results}} := fn({{argsCall .Params .Variadic}})
-		return {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}{ {{- retVars .Results -}} }
+		return {{.Rets}}{ {{- retVars .Results -}} }
 {{- else}}
 		fn({{argsCall .Params .Variadic}})
-		return {{$mock.Lower}}{{.TName}}Rets{{$mock.TArgs}}{}
+		return {{.Rets}}{}
 {{- end}}
 	})
 	return c
 }
 
 // Times requires exactly n calls; later calls fall through to the next stub.
-func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Times(n int) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
+func (c *{{.Call}}) Times(n int) *{{.Call}} {
 	c.c.Times(n)
 	return c
 }
 
 // Once requires exactly one call.
-func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Once() *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
+func (c *{{.Call}}) Once() *{{.Call}} {
 	c.c.Once()
 	return c
 }
 
 // AnyTimes allows any number of calls, including none.
-func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) AnyTimes() *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
+func (c *{{.Call}}) AnyTimes() *{{.Call}} {
 	c.c.AnyTimes()
 	return c
 }
@@ -144,16 +146,16 @@ func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) AnyTimes() *{{$mock.Name}}
 // Delay makes the stub wait d before answering. If the call's context is
 // cancelled first, it returns early with the context's error. Inside
 // clock.Test the wait takes no real time.
-func (c *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}}) Delay(d time.Duration) *{{$mock.Name}}{{.TName}}Call{{$mock.TArgs}} {
+func (c *{{.Call}}) Delay(d time.Duration) *{{.Call}} {
 	c.c.Delay(d)
 	return c
 }
 {{end}}
 // {{.VerifyName}} checks calls already received: m.{{.VerifyName}}().Method(args).Once().
-func (m *{{.Name}}{{.TArgs}}) {{.VerifyName}}() {{.Name}}Verify{{.TArgs}} { return {{.Name}}Verify{{.TArgs}}{m} }
+func (m *{{.Self}}) {{.VerifyName}}() {{.Name}}Verify{{.TArgs}} { return {{.Name}}Verify{{.TArgs}}{m} }
 
 // {{.Name}}Verify checks the calls {{.Name}} received.
-type {{.Name}}Verify{{.TParams}} struct{ m *{{.Name}}{{.TArgs}} }
+type {{.Name}}Verify{{.TParams}} struct{ m *{{.Self}} }
 {{range .Methods}}
 // {{.Name}} checks calls to {{.Name}} with exactly these arguments.
 func (v {{$mock.Name}}Verify{{$mock.TArgs}}) {{.Name}}({{sig .Params}}) *mock.Verification {
@@ -171,13 +173,13 @@ func (v {{$mock.Name}}Verify{{$mock.TArgs}}) {{.Name}}Matching({{matchSig .Param
 }
 {{end}}{{end}}
 // {{.CallsName}} returns the typed arguments of every call received.
-func (m *{{.Name}}{{.TArgs}}) {{.CallsName}}() {{.Name}}Calls{{.TArgs}} { return {{.Name}}Calls{{.TArgs}}{m} }
+func (m *{{.Self}}) {{.CallsName}}() {{.Name}}Calls{{.TArgs}} { return {{.Name}}Calls{{.TArgs}}{m} }
 
 // {{.Name}}Calls gives typed access to the calls {{.Name}} received.
-type {{.Name}}Calls{{.TParams}} struct{ m *{{.Name}}{{.TArgs}} }
+type {{.Name}}Calls{{.TParams}} struct{ m *{{.Self}} }
 {{range .Methods}}
 // {{.Name}} returns the arguments of every {{.Name}} call, in order.
-func (c {{$mock.Name}}Calls{{$mock.TArgs}}) {{.Name}}() []{{$mock.Name}}{{.TName}}Args{{$mock.TArgs}} {
+func (c {{$mock.Name}}Calls{{$mock.TArgs}}) {{.Name}}() []{{.Args}} {
 	return c.m.{{.Field}}.Calls()
 }
 {{end}}`))
