@@ -179,3 +179,16 @@ func TestPanickingMatcherDoesNotBlockCleanup(t *testing.T) {
 		})
 	}
 }
+
+// Concurrent calls can be stored out of sequence order. InOrder must use
+// the earliest call after the previous step, not the first one stored.
+func TestInOrderWithCallsStoredOutOfOrder(t *testing.T) {
+	ft := &fakeT{}
+	step := func(desc string, seqs ...uint64) *Verification {
+		return &Verification{t: ft, desc: desc, seqs: seqs}
+	}
+	InOrder(ft, step("first", 1), step("second", 5, 3), step("third", 4))
+	if errs := ft.errors(); len(errs) > 0 {
+		t.Errorf("InOrder failed although 1 < 3 < 4 is in order:\n%s", errs[0])
+	}
+}

@@ -152,7 +152,6 @@ func (m *Method[A, R]) Invoke(args A) R {
 	m.base.t.Helper()
 	vals := m.flatten(args)
 	site := callerSite(2)
-	n := seq.Add(1)
 
 	var chosen *Call[A, R]
 	var answer func(A) R
@@ -161,7 +160,8 @@ func (m *Method[A, R]) Invoke(args A) R {
 	func() {
 		m.mu.Lock()
 		defer m.mu.Unlock() // also when a user matcher panics
-		m.calls = append(m.calls, invocation[A]{args: args, vals: vals, seq: n, site: site})
+		// Numbered under the lock, so each method's calls are stored in order.
+		m.calls = append(m.calls, invocation[A]{args: args, vals: vals, seq: seq.Add(1), site: site})
 		var exhausted *Call[A, R]
 		for _, c := range m.stubs {
 			if !matchAll(c.matchers, vals) {
