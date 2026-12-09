@@ -180,6 +180,7 @@ type mockData struct {
 	Iface      string // OrderRepo
 	TParams    string // "[K comparable, V any]" or ""
 	TArgs      string // "[K, V]" or ""
+	Self       string // the mock type as used: "MockStore[K, V]"
 	WhenName   string
 	VerifyName string
 	CallsName  string
@@ -187,12 +188,17 @@ type mockData struct {
 }
 
 type methodData struct {
-	Name     string // Find
-	TName    string // Find, upper-cased for use in type names
-	Field    string // find
-	Params   []paramData
-	Results  []string // result types
-	Variadic bool
+	Name  string // Find
+	TName string // Find, upper-cased for use in type names
+	Field string // find
+	// Generated type names, bare (for declarations) and as used, with the
+	// mock's type arguments: MockOrderRepoFindArgs, mockOrderRepoFindRets,
+	// MockOrderRepoFindCall.
+	ArgsName, RetsName, CallName string
+	Args, Rets, Call             string
+	Params                       []paramData
+	Results                      []string // result types
+	Variadic                     bool
 	// CtxField and CtxType are set when the first parameter is a
 	// context.Context, so Delay can end when it is cancelled.
 	CtxField string
@@ -315,6 +321,7 @@ func (b *builder) mock(name string) (mockData, error) {
 		m.TParams = "[" + strings.Join(decl, ", ") + "]"
 		m.TArgs = "[" + strings.Join(args, ", ") + "]"
 	}
+	m.Self = m.Name + m.TArgs
 
 	methodNames := map[string]bool{}
 	for fn := range iface.Methods() {
@@ -342,6 +349,10 @@ func (b *builder) mock(name string) (mockData, error) {
 				fn.Name(), fn.Pkg().Path())
 		}
 		md := b.method(fn)
+		md.ArgsName = m.Name + md.TName + "Args"
+		md.RetsName = m.Lower + md.TName + "Rets"
+		md.CallName = m.Name + md.TName + "Call"
+		md.Args, md.Rets, md.Call = md.ArgsName+m.TArgs, md.RetsName+m.TArgs, md.CallName+m.TArgs
 		md.Field = uniqueName(lowerFirst(fn.Name()), func(s string) bool {
 			return token.IsKeyword(s) || methodNames[s] || fields[s]
 		})
