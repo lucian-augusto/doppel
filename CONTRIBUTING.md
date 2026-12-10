@@ -21,6 +21,10 @@ go test -race ./...      # test
 
 CI runs the linters and the tests (with `-race`, on the minimum and latest Go versions).
 It skips changes that only touch Markdown files or `LICENSE`.
+
+Dependabot opens weekly PRs to update the Go dependencies and the GitHub Actions.
+golangci-lint isn't covered: update its version in `.tool-versions` and
+`.github/workflows/ci.yml` together.
 A test also fails if a checked-in generated file is out of date.
 
 ## Code style
