@@ -40,3 +40,4 @@ The first release. Requires Go 1.26 or newer.
   is cancelled.
 
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0
+
