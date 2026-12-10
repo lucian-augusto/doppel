@@ -1,0 +1,23 @@
+# Weekly update PRs, checked by CI like any other change.
+#
+# golang.org/x/tools matters most: the generator uses it to load packages,
+# and an old version can't read packages built by a newer Go release.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: / # the module only: testdata/smoke uses this checkout, not a version
+    schedule:
+      interval: weekly
+    groups:
+      golang-x: # x/tools, x/mod and x/sync change together
+        patterns:
+          - golang.org/x/*
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
