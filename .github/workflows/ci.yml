@@ -1,20 +1,45 @@
 name: ci
 
-# Changes that only touch documentation don't run CI. A run is skipped
-# only when every changed file matches these paths.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "**.md"
-      - LICENSE
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - LICENSE
 
+# Merges into main require the "ci" job at the end, which sums up the
+# others. Changes that only touch documentation skip the lint and test
+# jobs; "ci" still runs, so it never stays pending.
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # to compare with the base of the change
+      - id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range="HEAD^1 HEAD" # the merge commit GitHub builds, against its base
+          else
+            range="$BEFORE $AFTER"
+          fi
+          # If the diff fails (e.g. a new branch has no "before"), run everything.
+          if files=$(git diff --name-only $range); then
+            code=$(printf '%s\n' "$files" | sed '/^$/d' | .github/ci/code-changed.sh)
+          else
+            code=true
+          fi
+          printf 'changed files:\n%s\ncode changed: %s\n' "$files" "$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +56,8 @@ jobs:
 
   # Uses doppel from a separate module, as a project depending on it would.
   smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -46,6 +73,8 @@ jobs:
       - run: go test -race ./...
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -55,3 +84,22 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0 # keep in step with .tool-versions
+
+  # The check merges require. It passes when every other job passed or was
+  # skipped, and fails if any failed or was cancelled, e.g. for lack of a
+  # runner.
+  ci:
+    if: always()
+    needs: [changes, test, smoke, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          for r in $RESULTS; do
+            case $r in
+              success | skipped) ;;
+              *) echo "a job ended with: $r"; exit 1 ;;
+            esac
+          done
