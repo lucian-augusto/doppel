@@ -20,6 +20,7 @@ go test -race ./...      # test
 ```
 
 CI runs the linters and the tests (with `-race`, on the minimum and latest Go versions).
+It skips changes that only touch Markdown files or `LICENSE`.
 A test also fails if a checked-in generated file is out of date.
 
 ## Code style

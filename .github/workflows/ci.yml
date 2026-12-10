@@ -1,9 +1,17 @@
 name: ci
 
+# Changes that only touch documentation don't run CI. A run is skipped
+# only when every changed file matches these paths.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - LICENSE
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - LICENSE
 
 jobs:
   test:
