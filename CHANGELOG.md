@@ -5,6 +5,20 @@ All notable changes to doppel are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until v1.0.0, minor
 versions may contain breaking changes; they will be listed here.
 
+## [Unreleased]
+
+### Added
+
+- **Matchers** in the `mock` package:
+  - strings: `HasPrefix`, `HasSuffix`, `ContainsSubstring`, `MatchesRegexp`
+  - numbers and other ordered values: `GreaterThan`, `GreaterThanOrEqual`, `LessThan`,
+    `LessThanOrEqual`, `Between` (both ends included)
+  - collections: `HasLength`, and `Contains` for a slice holding an element
+  - errors: `ErrorIs`, using `errors.Is`
+  - combining matchers: `And`, `Or`
+
+  Failure messages show them as written, such as `HasPrefix("order-")`.
+
 ## [0.1.0] - 2026-12-10
 
 The first release. Requires Go 1.26 or newer.
@@ -39,4 +53,5 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0
