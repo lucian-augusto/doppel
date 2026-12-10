@@ -19,8 +19,10 @@ golangci-lint run        # lint
 go test -race ./...      # test
 ```
 
-CI runs the linters and the tests (with `-race`, on the minimum and latest Go versions).
-It skips changes that only touch Markdown files or `LICENSE`.
+CI runs the linters and the tests (with `-race`, on Linux, macOS and Windows, with the
+minimum and latest Go versions). Merging into `main` requires its final `ci` check, which
+passes only if every other job passed. Changes that only touch Markdown files or `LICENSE`
+skip the lint and test jobs, and `ci` still reports a result for them.
 
 Dependabot opens weekly PRs to update the Go dependencies and the GitHub Actions.
 golangci-lint isn't covered: update its version in `.tool-versions` and
