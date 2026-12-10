@@ -179,7 +179,9 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 2. ~~`doppel gen`: mock generator~~
 3. ~~Injection: `mock.Inject[T]`, `mock.Setup[Fixture]`, `mock.Construct`~~
 4. ~~`clock`: freeze and advance time on top of `testing/synctest`, time-aware stubs~~
-5. v0.1 release
+5. ~~v0.1 release~~: [v0.1.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0)
+
+What comes next is tracked in the [issues](https://github.com/lucian-augusto/doppel/issues).
 
 Requires Go 1.26 or newer. See [`examples/checkout`](examples/checkout) for a full example.
 Changes between versions are listed in the [CHANGELOG](CHANGELOG.md).
