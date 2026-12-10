@@ -166,7 +166,10 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 - **Strict by default**: unexpected calls and unused stubs fail the test.
   `mock.Lenient()` gives Mockito-style zero-value answers instead.
 - **Exact values or matchers**: `When().Find("o-1")` or
-  `When().FindMatching(mock.That("non-empty", ...))`, plus `Eq`, `Any`, `Not`.
+  `When().FindMatching(mock.HasPrefix("order-"))`. Matchers for strings (`HasPrefix`,
+  `ContainsSubstring`, `MatchesRegexp`...), ordered values (`GreaterThan`, `Between`...),
+  collections (`HasLength`, `Contains`), errors (`ErrorIs`), and `That` for anything else,
+  combined with `And`, `Or` and `Not`.
 - **Sequential and dynamic answers**: `Times`, `Once`, `AnyTimes`, `Do`.
 - **Argument captors**: `mock.Captor[T]()`.
 - **Verification after the fact**: `Verify().Save(...).Never()`, `Times`,

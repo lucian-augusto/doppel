@@ -34,8 +34,28 @@
 //
 // # Matchers and captors
 //
-// Eq, Any, That and Not build matchers; implement Matcher for your own. A
-// Captor matches any value and records the arguments of the calls it
+// Matchers describe the arguments a stub or a verification accepts:
+//
+//   - Any value, equal values and custom conditions: Any, Eq, That.
+//
+//   - Strings: HasPrefix, HasSuffix, ContainsSubstring, MatchesRegexp.
+//
+//   - Numbers and other ordered values: GreaterThan, GreaterThanOrEqual,
+//     LessThan, LessThanOrEqual, Between.
+//
+//   - Collections: HasLength, Contains.
+//
+//   - Errors: ErrorIs.
+//
+//   - Combining matchers: And, Or, Not.
+//
+//     repo.When().FindMatching(mock.HasPrefix("order-")).Return(order, nil)
+//     pay.When().ChargeMatching(mock.That("over 100", func(p Payment) bool { return p.Amount > 100 }))
+//
+// Failure messages show matchers as written, such as HasPrefix("order-").
+// Implement Matcher for your own.
+//
+// A Captor matches any value and records the arguments of the calls it
 // answered:
 //
 //	saved := mock.Captor[Order]()

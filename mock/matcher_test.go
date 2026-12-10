@@ -1,0 +1,121 @@
+package mock
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// check reports whether m matches each value as expected, and describes
+// itself as desc.
+func check[T any](t *testing.T, m Matcher[T], desc string, matches []T, rejects []T) {
+	t.Helper()
+	if got := m.String(); got != desc {
+		t.Errorf("String() = %s, want %s", got, desc)
+	}
+	for _, v := range matches {
+		if !m.Matches(v) {
+			t.Errorf("%s does not match %#v", desc, v)
+		}
+	}
+	for _, v := range rejects {
+		if m.Matches(v) {
+			t.Errorf("%s matches %#v", desc, v)
+		}
+	}
+}
+
+func TestStringMatchers(t *testing.T) {
+	check(
+		t,
+		HasPrefix("order-"),
+		`HasPrefix("order-")`,
+		[]string{"order-1", "order-"},
+		[]string{"Order-1", "x-order-", ""},
+	)
+	check(t, HasSuffix(".go"), `HasSuffix(".go")`, []string{"a.go", ".go"}, []string{"a.go.txt", "go"})
+	check(t, ContainsSubstring("ab"), `ContainsSubstring("ab")`, []string{"ab", "xaby"}, []string{"a b", "ba", ""})
+	check(
+		t,
+		MatchesRegexp(`^o-\d+$`),
+		`MatchesRegexp("^o-\\d+$")`,
+		[]string{"o-1", "o-42"},
+		[]string{"o-", "xo-1", "o-1x"},
+	)
+	check(t, MatchesRegexp(`\d`), `MatchesRegexp("\\d")`, []string{"a1b"}, []string{"abc"}) // unanchored: any match
+}
+
+func TestOrderedMatchers(t *testing.T) {
+	check(t, GreaterThan(10), "GreaterThan(10)", []int{11, 100}, []int{10, 9, -1})
+	check(t, GreaterThanOrEqual(10), "GreaterThanOrEqual(10)", []int{10, 11}, []int{9})
+	check(t, LessThan(2.5), "LessThan(2.5)", []float64{2.4, -3}, []float64{2.5, 3})
+	check(t, LessThanOrEqual(2.5), "LessThanOrEqual(2.5)", []float64{2.5, 0}, []float64{2.6})
+	check(t, Between(1, 5), "Between(1, 5)", []int{1, 3, 5}, []int{0, 6})
+	check(t, Between("b", "d"), `Between("b", "d")`, []string{"b", "c", "cz", "d"}, []string{"a", "da"})
+}
+
+func TestCollectionMatchers(t *testing.T) {
+	check(t, HasLength[[]string](2), "HasLength(2)", [][]string{{"a", "b"}}, [][]string{nil, {"a"}})
+	check(t, HasLength[map[string]int](1), "HasLength(1)", []map[string]int{{"a": 1}}, []map[string]int{{}})
+	check(t, HasLength[string](3), "HasLength(3)", []string{"abc"}, []string{"ab"})
+	check(t, Contains("urgent"), `Contains("urgent")`, [][]string{{"a", "urgent"}}, [][]string{nil, {"Urgent"}})
+
+	type order struct {
+		ID   string
+		Tags []string // not comparable with ==, so Contains compares deeply
+	}
+	check(t, Contains(order{ID: "o-1", Tags: []string{"x"}}), `Contains(mock.order{ID:"o-1", Tags:[]string{"x"}})`,
+		[][]order{{{ID: "o-1", Tags: []string{"x"}}}}, [][]order{{{ID: "o-1"}}})
+}
+
+func TestErrorIs(t *testing.T) {
+	errNotFound := errors.New("not found")
+	check(t, ErrorIs(errNotFound), `ErrorIs(error("not found"))`,
+		[]error{errNotFound, fmt.Errorf("load order: %w", errNotFound)},
+		[]error{nil, errors.New("not found")}) // equal text is not the same error
+}
+
+func TestAndOr(t *testing.T) {
+	check(t, And(HasPrefix("o-"), Not(HasSuffix("-0"))), `And(HasPrefix("o-"), Not(HasSuffix("-0")))`,
+		[]string{"o-1"}, []string{"o-0", "x-1"})
+	check(t, Or(Eq("a"), Eq("b")), `Or("a", "b")`, []string{"a", "b"}, []string{"c"})
+	check(t, And(GreaterThan(0)), "And(GreaterThan(0))", []int{1}, []int{0})
+}
+
+func TestMatcherMisusePanics(t *testing.T) {
+	tests := []struct {
+		name string
+		fn   func()
+		want string
+	}{
+		{"bad regexp", func() { MatchesRegexp("(") }, `doppel: MatchesRegexp("("): error parsing regexp`},
+		{"Between reversed", func() { Between(5, 1) }, "doppel: Between(5, 1): low is greater than high"},
+		{"HasLength of int", func() { HasLength[int](1) }, "doppel: HasLength[int]: int has no length"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), tt.want) {
+					t.Errorf("recover() = %v, want %q", r, tt.want)
+				}
+			}()
+			tt.fn()
+		})
+	}
+}
+
+// The new matchers work in stubs and show in failure messages like the
+// built-in ones.
+func TestMatchersInStubs(t *testing.T) {
+	ft := &fakeT{}
+	g := newGreeter(ft)
+	g.on(HasPrefix("b"), Between(1, 3)).Return(ret("hi", nil))
+
+	if got, _ := g.Greet("bob", 2); got != "hi" {
+		t.Errorf("Greet(bob, 2) = %q, want hi", got)
+	}
+	_, _ = g.Greet("bob", 4)
+	ft.finish()
+	wantError(t, ft, `unexpected call to MockGreeter.Greet("bob", 4)`, `Greet(HasPrefix("b"), Between(1, 3))`)
+}

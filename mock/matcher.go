@@ -1,8 +1,13 @@
 package mock
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
+	"slices"
+	"strings"
 )
 
 // Matcher decides whether an argument of type T satisfies an expectation.
@@ -51,3 +56,143 @@ type notMatcher[T any] struct{ inner Matcher[T] }
 
 func (m notMatcher[T]) Matches(v T) bool { return !m.inner.Matches(v) }
 func (m notMatcher[T]) String() string   { return "Not(" + m.inner.String() + ")" }
+
+// describedMatcher matches values for which pred returns true, and
+// describes itself as desc.
+type describedMatcher[T any] struct {
+	desc string
+	pred func(T) bool
+}
+
+func (m describedMatcher[T]) Matches(v T) bool { return m.pred(v) }
+func (m describedMatcher[T]) String() string   { return m.desc }
+
+func described[T any](pred func(T) bool, name string, args ...any) Matcher[T] {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = formatValue(a)
+	}
+	return describedMatcher[T]{desc: name + "(" + strings.Join(parts, ", ") + ")", pred: pred}
+}
+
+// ---------------------------------------------------------------------------
+// Strings
+
+// HasPrefix matches strings that start with prefix.
+func HasPrefix(prefix string) Matcher[string] {
+	return described(func(s string) bool { return strings.HasPrefix(s, prefix) }, "HasPrefix", prefix)
+}
+
+// HasSuffix matches strings that end with suffix.
+func HasSuffix(suffix string) Matcher[string] {
+	return described(func(s string) bool { return strings.HasSuffix(s, suffix) }, "HasSuffix", suffix)
+}
+
+// ContainsSubstring matches strings that contain substr.
+func ContainsSubstring(substr string) Matcher[string] {
+	return described(func(s string) bool { return strings.Contains(s, substr) }, "ContainsSubstring", substr)
+}
+
+// MatchesRegexp matches strings that contain a match of the regular
+// expression pattern. Anchor it with ^ and $ to match the whole string. It
+// panics if pattern doesn't compile.
+func MatchesRegexp(pattern string) Matcher[string] {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		panic(fmt.Sprintf("doppel: MatchesRegexp(%q): %v", pattern, err))
+	}
+	return described(re.MatchString, "MatchesRegexp", pattern)
+}
+
+// ---------------------------------------------------------------------------
+// Numbers and other ordered values
+
+// GreaterThan matches values greater than n.
+func GreaterThan[T cmp.Ordered](n T) Matcher[T] {
+	return described(func(v T) bool { return v > n }, "GreaterThan", n)
+}
+
+// GreaterThanOrEqual matches values greater than or equal to n.
+func GreaterThanOrEqual[T cmp.Ordered](n T) Matcher[T] {
+	return described(func(v T) bool { return v >= n }, "GreaterThanOrEqual", n)
+}
+
+// LessThan matches values less than n.
+func LessThan[T cmp.Ordered](n T) Matcher[T] {
+	return described(func(v T) bool { return v < n }, "LessThan", n)
+}
+
+// LessThanOrEqual matches values less than or equal to n.
+func LessThanOrEqual[T cmp.Ordered](n T) Matcher[T] {
+	return described(func(v T) bool { return v <= n }, "LessThanOrEqual", n)
+}
+
+// Between matches values from low to high, both included. It panics if low
+// is greater than high.
+func Between[T cmp.Ordered](low, high T) Matcher[T] {
+	if low > high {
+		panic(fmt.Sprintf("doppel: Between(%s, %s): low is greater than high", formatValue(low), formatValue(high)))
+	}
+	return described(func(v T) bool { return v >= low && v <= high }, "Between", low, high)
+}
+
+// ---------------------------------------------------------------------------
+// Collections
+
+// HasLength matches strings, slices, arrays, maps and channels of length n.
+// T is the argument's type, as in mock.HasLength[[]string](2). It panics if
+// T has no length.
+func HasLength[T any](n int) Matcher[T] {
+	switch k := reflect.TypeFor[T]().Kind(); k {
+	case reflect.String, reflect.Slice, reflect.Array, reflect.Map, reflect.Chan:
+	default:
+		panic(fmt.Sprintf("doppel: HasLength[%s]: %s has no length", reflect.TypeFor[T](), reflect.TypeFor[T]()))
+	}
+	return described(func(v T) bool { return reflect.ValueOf(v).Len() == n }, "HasLength", n)
+}
+
+// Contains matches slices holding an element deeply equal to elem (using
+// reflect.DeepEqual, like Eq).
+func Contains[E any](elem E) Matcher[[]E] {
+	return described(func(s []E) bool {
+		return slices.ContainsFunc(s, func(e E) bool { return reflect.DeepEqual(e, elem) })
+	}, "Contains", elem)
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+
+// ErrorIs matches errors for which errors.Is(err, target) is true: target
+// itself, or an error wrapping it.
+func ErrorIs(target error) Matcher[error] {
+	return described(func(err error) bool { return errors.Is(err, target) }, "ErrorIs", target)
+}
+
+// ---------------------------------------------------------------------------
+// Combining matchers
+
+// And matches values that satisfy every matcher.
+func And[T any](first Matcher[T], rest ...Matcher[T]) Matcher[T] {
+	return combined(first, rest, "And", func(ms []Matcher[T], v T) bool {
+		return !slices.ContainsFunc(ms, func(m Matcher[T]) bool { return !m.Matches(v) })
+	})
+}
+
+// Or matches values that satisfy at least one matcher.
+func Or[T any](first Matcher[T], rest ...Matcher[T]) Matcher[T] {
+	return combined(first, rest, "Or", func(ms []Matcher[T], v T) bool {
+		return slices.ContainsFunc(ms, func(m Matcher[T]) bool { return m.Matches(v) })
+	})
+}
+
+func combined[T any](first Matcher[T], rest []Matcher[T], name string, match func([]Matcher[T], T) bool) Matcher[T] {
+	ms := append([]Matcher[T]{first}, rest...)
+	parts := make([]string, len(ms))
+	for i, m := range ms {
+		parts[i] = m.String()
+	}
+	return describedMatcher[T]{
+		desc: name + "(" + strings.Join(parts, ", ") + ")",
+		pred: func(v T) bool { return match(ms, v) },
+	}
+}
