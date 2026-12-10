@@ -211,3 +211,73 @@ func TestParameterNamedLikeTypeParameter(t *testing.T) {
 		t.Errorf("recorded K = %q", got)
 	}
 }
+
+// Generated mocks record a copy of slice and map arguments: changing them
+// after the call doesn't change Calls, Verify or captors, while a stub's
+// answer still writes into the caller's own buffer.
+func TestGeneratedMocksRecordArgumentsAsCalled(t *testing.T) {
+	t.Run("variadic", func(t *testing.T) {
+		l := NewMockLogger(t)
+		l.When().LogMatching(mock.Any[int](), mock.Any[string](), mock.Any[[]any]())
+
+		args := []any{"user", 42}
+		var lg Logger = l
+		lg.Log(1, "login", args...) // the variadic slice is the caller's own
+		args[0] = "changed"
+
+		if got := l.Calls().Log()[0].Args[0]; got != "user" {
+			t.Errorf("Calls: got %v, want user", got)
+		}
+		l.Verify().Log(1, "login", "user", 42)
+	})
+
+	t.Run("reused buffer", func(t *testing.T) {
+		s := NewMockStream(t)
+		read := mock.Captor[[]byte]()
+		s.When().ReadMatching(mock.Any[context.Context](), read).
+			Do(func(ctx context.Context, p []byte) (int, error) { return copy(p, "hello"), nil })
+
+		var st Stream = s
+		buf := make([]byte, 5)
+		for range 2 {
+			if n, _ := st.Read(context.Background(), buf); string(buf[:n]) != "hello" {
+				t.Fatalf("Read filled %q, want hello: the answer writes into the caller's buffer", buf[:n])
+			}
+		}
+		// Recorded before the answer ran, then kept as they were: the second
+		// call's buffer held the first call's data.
+		if got := read.All(); string(got[0]) != "\x00\x00\x00\x00\x00" || string(got[1]) != "hello" {
+			t.Errorf("captor: got %q, want the buffer as each call received it", got)
+		}
+	})
+
+	t.Run("map", func(t *testing.T) {
+		w := NewMockWeird(t)
+		w.When().ApplyMatching(
+			mock.Any[map[string]int](),
+			mock.Any[io.Reader](),
+			mock.Any[func() error](),
+			mock.Any[othermock.Thing](),
+		)
+		m := map[string]int{"a": 1}
+		w.Apply(m, nil, nil, othermock.Thing{})
+		m["a"] = 2
+
+		if got := w.Calls().Apply()[0].M["a"]; got != 1 {
+			t.Errorf("Calls: got %d, want 1", got)
+		}
+	})
+
+	t.Run("RecordAsPassed", func(t *testing.T) {
+		l := NewMockLogger(t, mock.RecordAsPassed())
+		l.When().LogMatching(mock.Any[int](), mock.Any[string](), mock.Any[[]any]())
+
+		args := []any{"user"}
+		l.Log(1, "login", args...)
+		args[0] = "changed"
+
+		if got := l.Calls().Log()[0].Args[0]; got != "changed" {
+			t.Errorf("Calls: got %v, want the caller's current contents", got)
+		}
+	})
+}
