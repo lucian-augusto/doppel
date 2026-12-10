@@ -5,7 +5,7 @@ All notable changes to doppel are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until v1.0.0, minor
 versions may contain breaking changes; they will be listed here.
 
-## [0.1.0] - 2026-12-09
+## [0.1.0] - 2026-12-10
 
 The first release. Requires Go 1.26 or newer.
 
