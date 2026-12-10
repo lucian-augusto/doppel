@@ -72,9 +72,47 @@
 //	mock.InOrder(t, repo.Verify().Find("o-1"), pay.Verify().ChargeMatching(mock.Any[Payment]()))
 //	repo.Calls().Find()[0].OrderID
 //
-// Arguments are recorded as passed, as Mockito does: if the code under test
-// changes a slice or map after passing it, Calls, captors and failure
-// messages show its current contents, not those at the time of the call.
+// # Recorded arguments
+//
+// A mock records each call's arguments as they were when the call was made.
+// Go code often reuses a buffer, or appends to a slice it already passed,
+// after the call returns; the record doesn't change with it.
+//
+// To do this, the mock copies the slices and maps in a call's arguments
+// when it records the call. The copy follows struct fields, arrays,
+// interface values (such as any) and elements, so an Order with an Items
+// slice is copied too. The rule is when each part of doppel reads the
+// arguments:
+//
+//   - During the call, stubs see the arguments as passed. Matchers check
+//     them, and an answer given with Do can write into the caller's slice
+//     or map, as an io.Reader fills its buffer.
+//   - After the call returns, everything reads the copy: Calls, captors,
+//     Verify, InOrder and the failure reports at the end of the test.
+//
+// Copies compare equal to the original with Eq and the exact forms, which
+// compare contents (reflect.DeepEqual). They are new slices and maps, so a
+// test comparing addresses, such as &got[0] == &buf[0], sees a difference.
+//
+// Not copied, so the record shows their current contents:
+//
+//   - What pointers point to: a *Order changed after the call shows the
+//     change. Copying through pointers would copy whole object graphs, and
+//     Mockito doesn't do it either.
+//   - Unexported struct fields, which reflection can't set, such as the
+//     data inside a bytes.Buffer, or a slice in an unexported field of your
+//     own type.
+//   - Channels and funcs.
+//
+// Costs: arguments without slices, maps or interfaces are never copied, and
+// a context or error costs a check of the value inside (under 0.1µs). A
+// slice or map costs copying it, and the copy is kept until the test ends:
+// a test passing a 1 MiB buffer in 1,000 calls keeps 1 GiB. For such a mock,
+// RecordAsPassed records the arguments as passed instead, as Mockito does:
+// the record then shows the arguments' current contents.
+//
+// Recording a copy also means a caller that keeps changing an argument on
+// another goroutine doesn't cause a data race inside doppel.
 //
 // # Injection
 //

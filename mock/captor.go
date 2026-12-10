@@ -13,6 +13,9 @@ import (
 //	repo.When().SaveMatching(saved).Return(nil)
 //	// ... exercise the code ...
 //	saved.Last().Status // the order passed to the last Save call
+//
+// Captured values are copies of slices and maps, as the call received them:
+// see "Recorded arguments" in the package documentation.
 type ArgCaptor[T any] struct {
 	mu   sync.Mutex
 	vals []T
