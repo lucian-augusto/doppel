@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +31,10 @@ type Method[A, R any] struct {
 	ctxOf    func(A) context.Context
 	onCancel func(error) R
 
+	// Whether calls are recorded as a copy: A can hold a slice or map, and
+	// the mock doesn't use RecordAsPassed.
+	copyArgs bool
+
 	mu    sync.Mutex
 	stubs []*Call[A, R]
 	calls []invocation[A]
@@ -48,7 +53,13 @@ type invocation[A any] struct {
 //
 // For generated code: tests don't use it directly.
 func NewMethod[A, R any](b *Base, name string, params []string, flatten func(A) []any) *Method[A, R] {
-	m := &Method[A, R]{base: b, name: name, params: params, flatten: flatten}
+	m := &Method[A, R]{
+		base:     b,
+		name:     name,
+		params:   params,
+		flatten:  flatten,
+		copyArgs: !b.cfg.recordAsPassed && mayShare(reflect.TypeFor[A]()),
+	}
 	b.addMethod(m)
 	return m
 }
@@ -153,6 +164,16 @@ func (m *Method[A, R]) Invoke(args A) R {
 	vals := m.flatten(args)
 	site := callerSite(2)
 
+	// Stubs match and answer the arguments as passed: an answer may write
+	// into a slice the caller reads. What is stored to be read after the
+	// call returns (Calls, captors, Verify, failure reports) is a copy, so
+	// the caller changing an argument later doesn't change it.
+	recorded, recordedVals := args, vals
+	if m.copyArgs {
+		recorded = snapshot(args)
+		recordedVals = m.flatten(recorded)
+	}
+
 	var chosen *Call[A, R]
 	var answer func(A) R
 	var delay time.Duration
@@ -161,7 +182,7 @@ func (m *Method[A, R]) Invoke(args A) R {
 		m.mu.Lock()
 		defer m.mu.Unlock() // also when a user matcher panics
 		// Numbered under the lock, so each method's calls are stored in order.
-		m.calls = append(m.calls, invocation[A]{args: args, vals: vals, seq: seq.Add(1), site: site})
+		m.calls = append(m.calls, invocation[A]{args: recorded, vals: recordedVals, seq: seq.Add(1), site: site})
 		var exhausted *Call[A, R]
 		for _, c := range m.stubs {
 			if !matchAll(c.matchers, vals) {
@@ -195,7 +216,7 @@ func (m *Method[A, R]) Invoke(args A) R {
 
 	if chosen != nil {
 		for i, am := range chosen.matchers {
-			am.capture(vals[i])
+			am.capture(recordedVals[i])
 		}
 	}
 	if failure != "" {
