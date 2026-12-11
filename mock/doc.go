@@ -111,8 +111,16 @@
 // RecordAsPassed records the arguments as passed instead, as Mockito does:
 // the record then shows the arguments' current contents.
 //
-// Recording a copy also means a caller that keeps changing an argument on
-// another goroutine doesn't cause a data race inside doppel.
+// Changing an argument after the call returns, on any goroutine, doesn't
+// touch the record, so it causes no data race inside doppel. Changing it
+// on another goroutine while the call is running is a data race in the
+// code under test: the copy reads every slice and map argument during the
+// call. For a slice, -race reports it. For a map, Go may abort the whole
+// test binary with "fatal error: concurrent map iteration and map write",
+// with doppel's copy in the stack trace. Fix it in the code under test,
+// for example by passing a copy or holding a lock until the call returns.
+// RecordAsPassed skips the copy, so the crash may go away, but the race
+// remains: matching with Eq, or formatting a failure, still reads the map.
 //
 // # Injection
 //
