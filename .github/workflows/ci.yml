@@ -45,6 +45,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go: ["1.26.x", "stable"]
+        # macOS runners are scarce, and queued jobs are often cancelled
+        # before they start, which fails the required "ci" check. One macOS
+        # job is enough: Linux and Windows cover the oldest supported Go.
+        exclude:
+          - os: macos-latest
+            go: "1.26.x"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
