@@ -29,8 +29,11 @@ versions may contain breaking changes; they will be listed here.
   received, not the current contents. Stubs still see the arguments as passed,
   so `Do` answers can write into them. The copy follows struct fields, arrays,
   interface values and elements; it doesn't follow pointers or set unexported
-  fields. This also removes data-race reports inside doppel when a caller keeps
-  changing an argument. **Breaking** for tests that compare the address of a
+  fields. This also removes data-race reports inside doppel when a caller changes
+  an argument after the call returns. Because every slice and map argument is now
+  read during the call, a map that another goroutine writes while the call runs
+  (a race in the code under test) may abort the test binary with "concurrent map
+  iteration and map write", even when the stub matches it with `Any`. **Breaking** for tests that compare the address of a
   recorded slice or map with the original; contents compare equal as before.
   `mock.RecordAsPassed()` restores the previous behaviour for one mock.
 
