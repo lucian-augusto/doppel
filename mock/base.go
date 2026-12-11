@@ -13,14 +13,25 @@ type Option struct {
 }
 
 type config struct {
-	lenient bool
-	uses    []any // values supplied with Use, for injection
+	lenient        bool
+	recordAsPassed bool
+	uses           []any // values supplied with Use, for injection
 }
 
 // Lenient makes a mock behave like a Mockito mock: unexpected calls return
 // zero values instead of failing, and stubs are optional unless Times or
 // Once is set explicitly.
 func Lenient() Option { return Option{func(c *config) { c.lenient = true }} }
+
+// RecordAsPassed makes a mock record its calls' arguments as passed, without
+// copying their slices and maps. Calls, captors, Verify and failure messages
+// then show an argument's current contents: if the code under test changes
+// a slice after passing it, they show the change, as in Mockito.
+//
+// Use it only for a mock that receives large slices or maps in many calls,
+// where copying them costs noticeable time or memory. See "Recorded
+// arguments" in the package documentation.
+func RecordAsPassed() Option { return Option{func(c *config) { c.recordAsPassed = true }} }
 
 // Base holds the state shared by all methods of one mock instance. Generated
 // constructors create it with NewBase and pass it to NewMethod.

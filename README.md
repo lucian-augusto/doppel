@@ -175,7 +175,47 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 - **Verification after the fact**: `Verify().Save(...).Never()`, `Times`,
   `AtLeast`, `AtMost`, and `mock.InOrder` across mocks.
 - **Typed call history**: `repo.Calls().Find()`.
+- **Arguments recorded as they were called**: if code reuses a slice or map after
+  passing it, `Calls()`, captors, `Verify` and failure messages still show what the
+  call received. See [Recorded arguments](#recorded-arguments).
 - **Concurrency-safe**, tested with `-race`.
+
+## Recorded arguments
+
+Go code often reuses a buffer, or appends to a slice it already passed:
+
+```go
+buf := make([]byte, 0, 64)
+for _, o := range orders {
+	buf = append(buf[:0], o.ID...)
+	store.Save(buf) // buf is overwritten on the next iteration
+}
+```
+
+A mock that keeps the slice as passed would show the last contents for
+every call. doppel copies the slices and maps in a call's arguments when
+it records the call, so `Calls()`, captors, `Verify` and failure messages
+show each call as it was made.
+
+What to know:
+
+- **During the call, stubs see the arguments as passed.** A `Do` answer can
+  still fill the caller's buffer, as an `io.Reader` does.
+- **Copies are equal, not identical.** `Eq` and the exact forms compare
+  contents, so they match. A test comparing addresses (`&got[0] == &buf[0]`)
+  doesn't.
+- **Not copied:** what pointers point to (a `*Order` changed later shows the
+  change), unexported struct fields (such as the data inside a `bytes.Buffer`),
+  channels and funcs.
+- **Cost:** arguments without slices, maps or interfaces are never copied. A
+  context or error costs under 0.1µs per call. Slices and maps cost copying
+  them, and the copies are kept until the test ends.
+- **Opting out:** for a mock that receives large buffers in many calls,
+  `NewMockStore(t, mock.RecordAsPassed())` records them as passed, as Mockito
+  does: the record then shows their current contents.
+
+The [package documentation](https://pkg.go.dev/github.com/lucian-augusto/doppel/mock#hdr-Recorded_arguments)
+has the full rules.
 
 ## Roadmap
 

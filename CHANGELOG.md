@@ -18,6 +18,21 @@ versions may contain breaking changes; they will be listed here.
   - combining matchers: `And`, `Or`
 
   Failure messages show them as written, such as `HasPrefix("order-")`.
+- **`mock.RecordAsPassed()`**, a mock option that records arguments as passed,
+  without copying them (see Changed).
+
+### Changed
+
+- **Calls are recorded with a copy of their slice and map arguments** ([#8]).
+  If the code under test changes a slice or map after passing it, `Calls()`,
+  captors, `Verify`, `InOrder` and failure messages now show what the call
+  received, not the current contents. Stubs still see the arguments as passed,
+  so `Do` answers can write into them. The copy follows struct fields, arrays,
+  interface values and elements; it doesn't follow pointers or set unexported
+  fields. This also removes data-race reports inside doppel when a caller keeps
+  changing an argument. **Breaking** for tests that compare the address of a
+  recorded slice or map with the original; contents compare equal as before.
+  `mock.RecordAsPassed()` restores the previous behaviour for one mock.
 
 ## [0.1.0] - 2026-12-10
 
@@ -54,4 +69,5 @@ The first release. Requires Go 1.26 or newer.
   is cancelled.
 
 [Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...HEAD
+[#8]: https://github.com/lucian-augusto/doppel/issues/8
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0
