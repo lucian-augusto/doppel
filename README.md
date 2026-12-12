@@ -78,11 +78,11 @@ type `http.RoundTripper` with them.
   the reason: those with unexported methods (such as `testing.TB`), those whose
   methods use unexported types, those using types from an `internal` package
   yours can't import, and those declared in a program (`package main`).
-- Other packages are read for the platform you generate on. An interface declared,
-  or using types declared, only for some operating systems or architectures (in a
-  file like `x_linux.go`, or behind a `//go:build` constraint) generates mocks that
-  don't compile on the others. That isn't detected yet: mock such interfaces only
-  where they exist on every platform you test on.
+- An interface declared only for some operating systems, architectures or build tags
+  (in a file like `x_linux.go`, or behind a `//go:build` constraint) is refused too,
+  since its mock would only compile there. One declared in complementary files, such
+  as `x_linux.go` and `x_other.go` with `//go:build !linux`, exists in every build
+  and is mocked.
 
 Embedding the interface in one of yours also works, and gives a mock named after your
 interface:

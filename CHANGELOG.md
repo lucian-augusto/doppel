@@ -7,6 +7,14 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`doppel gen -i` refuses interfaces of other packages that don't exist in every
+  build** ([#27]): those declared in a file limited to some operating systems,
+  architectures or build tags, whose mocks compiled where they were generated but
+  not elsewhere. An interface declared in complementary files, so that every build
+  has it, is still mocked.
+
 ## [0.3.0] - 2026-12-12
 
 Requires Go 1.26 or newer.
@@ -117,4 +125,5 @@ The first release. Requires Go 1.26 or newer.
 [0.3.0]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...v0.2.0
 [#8]: https://github.com/lucian-augusto/doppel/issues/8
+[#27]: https://github.com/lucian-augusto/doppel/issues/27
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0
