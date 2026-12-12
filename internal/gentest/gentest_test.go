@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -389,6 +390,69 @@ func TestGeneratedSpies(t *testing.T) {
 		spy.Verify().Log(1, "via the service").Once()
 		if len(impl.got) != 1 {
 			t.Errorf("real logger got %q, want the forwarded call", impl.got)
+		}
+	})
+}
+
+// Mocks of other packages' interfaces, generated with -i path.Name into
+// doppel_foreign_mocks_test.go.
+func TestForeignInterfaceMocks(t *testing.T) {
+	t.Run("http.RoundTripper", func(t *testing.T) {
+		rt := NewMockRoundTripper(t)
+		rt.When().RoundTripMatching(mock.Any[*http.Request]()).Return(&http.Response{
+			StatusCode: http.StatusTeapot,
+			Body:       io.NopCloser(strings.NewReader("short and stout")),
+		}, nil)
+
+		client := &http.Client{Transport: rt}
+		resp, err := client.Get("http://example.invalid/tea")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusTeapot {
+			t.Errorf("status = %d, want 418", resp.StatusCode)
+		}
+		if got := rt.Calls().RoundTrip()[0].P0.URL.Path; got != "/tea" {
+			t.Errorf("request path = %q, want /tea", got)
+		}
+	})
+
+	t.Run("renamed with =, as a spy", func(t *testing.T) {
+		var buf bytes.Buffer
+		w := NewSpyIOWriter(t, &buf)
+		w.When().Write([]byte("fail")).Return(0, io.ErrShortWrite).Once()
+
+		if _, err := fmt.Fprint(w, "fail"); !errors.Is(err, io.ErrShortWrite) {
+			t.Errorf("first write: err = %v, want the stubbed error", err)
+		}
+		_, _ = fmt.Fprint(w, "ok")
+		if buf.String() != "ok" {
+			t.Errorf("real writer got %q, want ok", buf.String())
+		}
+	})
+
+	t.Run("generic, from a package named mock", func(t *testing.T) {
+		src := NewMockSource[string](t)
+		src.When().Next().Return("first", nil).Once()
+		src.When().Next().Return("", io.EOF)
+
+		var s othermock.Source[string] = src
+		if v, _ := s.Next(); v != "first" {
+			t.Errorf("Next = %q, want first", v)
+		}
+		if _, err := s.Next(); !errors.Is(err, io.EOF) {
+			t.Errorf("Next: err = %v, want EOF", err)
+		}
+	})
+
+	t.Run("injected into a field of the original interface", func(t *testing.T) {
+		type client struct{ Transport http.RoundTripper }
+		c := mock.Inject[client](t)
+		rt := mock.Get[*MockRoundTripper](t, c.Transport)
+		rt.When().RoundTripMatching(mock.Any[*http.Request]()).Return(nil, errors.New("offline"))
+		if _, err := c.Transport.RoundTrip(&http.Request{}); err == nil {
+			t.Error("want the stubbed error")
 		}
 	})
 }

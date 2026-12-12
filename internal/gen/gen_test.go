@@ -16,6 +16,11 @@ import (
 func TestCheckedInMocksAreUpToDate(t *testing.T) {
 	for _, cfg := range []Config{
 		{Dir: "../gentest"},
+		{Dir: "../gentest", Output: "doppel_foreign_mocks_test.go", Interfaces: []string{ // as its go:generate line
+			"net/http.RoundTripper",
+			"io.Writer=IOWriter",
+			"github.com/lucian-augusto/doppel/internal/gentest/other.Source",
+		}},
 		{Dir: "../gentest/clash"},
 		{Dir: "../../examples/checkout"},
 		{Dir: "../../examples/backoff"},
