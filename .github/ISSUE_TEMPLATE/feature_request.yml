@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest something doppel could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The test you're writing and what makes it hard today. A short example helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like doppel to offer?
+      description: How you'd like the test to read, if you have an idea.
+      render: go
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you handle it today?
+      description: A workaround, or how another library (gomock, testify, Mockito...) does it.
