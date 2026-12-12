@@ -448,7 +448,8 @@ func notInEveryBuild(path, name string, goMinor int) string {
 	var builds []constraint.Expr // when each file declaring the type is built
 	for _, e := range entries {
 		file := filepath.Join(dir, e.Name())
-		if e.IsDir() || filepath.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") {
+		if e.IsDir() || filepath.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") ||
+			strings.HasPrefix(e.Name(), "_") || strings.HasPrefix(e.Name(), ".") { // go build skips these
 			continue
 		}
 		g, err := parser.ParseFile(fset, file, nil, parser.ParseComments|parser.SkipObjectResolution)

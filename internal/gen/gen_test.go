@@ -564,6 +564,8 @@ func TestForeignInterfacesRefused(t *testing.T) {
 		{"missing package", []string{"example.invalid/nope.Iface"}, "example.invalid/nope"},
 		{"some operating systems", []string{foreignLib + ".PerOS"}, "lib.PerOS is declared in peros_" + runtime.GOOS +
 			".go, a file limited to some platforms by its name, so its mock would only compile on those"},
+		{"files go build skips don't count", []string{foreignLib + ".Leftover"}, "lib.Leftover is declared in " +
+			"leftover_" + runtime.GOOS + ".go, a file limited to some platforms by its name"},
 		{"some builds", []string{foreignLib + ".Tagged"}, "lib.Tagged is declared in tagged.go, a file with " +
 			"build constraints that not every build meets, so its mock would only compile in some builds"},
 		{"program", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/tool.Runner"},
