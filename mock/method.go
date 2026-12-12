@@ -31,6 +31,9 @@ type Method[A, R any] struct {
 	ctxOf    func(A) context.Context
 	onCancel func(error) R
 
+	// Set by Forward for spies: answers the calls no stub answers.
+	impl func(A) R
+
 	// Whether calls are recorded as a copy: A can hold a slice or map, and
 	// the mock doesn't use RecordAsPassed.
 	copyArgs bool
@@ -71,6 +74,18 @@ func NewMethod[A, R any](b *Base, name string, params []string, flatten func(A) 
 // context.Context.
 func (m *Method[A, R]) WithContext(ctxOf func(A) context.Context, onCancel func(error) R) *Method[A, R] {
 	m.ctxOf, m.onCancel = ctxOf, onCancel
+	return m
+}
+
+// Forward makes the calls that no stub answers go to impl, the method of the
+// real implementation a spy wraps. That includes calls matching a stub that
+// is used up (Times, Once), so a spy can fail a call once and then work.
+// Forwarded calls are recorded like any other. Generated spy constructors
+// call it for every method.
+//
+// For generated code: tests don't use it directly.
+func (m *Method[A, R]) Forward(impl func(A) R) *Method[A, R] {
+	m.impl = impl
 	return m
 }
 
@@ -199,6 +214,8 @@ func (m *Method[A, R]) Invoke(args A) R {
 			chosen.count++
 			answer = chosen.answer
 			delay = chosen.delay
+		case m.impl != nil: // a spy: no stub, or only used-up ones
+			answer = m.impl
 		case exhausted != nil:
 			exhausted.count++
 			failure = fmt.Sprintf(
