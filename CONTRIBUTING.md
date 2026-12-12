@@ -1,5 +1,11 @@
 # Contributing to doppel
 
+## Reporting bugs and suggesting features
+
+Open an [issue](https://github.com/lucian-augusto/doppel/issues/new/choose) with the bug
+report or feature request form. For a bug, the smallest interface and test that still
+fail, with the doppel and Go versions, are the fastest way to a fix.
+
 ## Setup
 
 Tool versions are pinned in `.tool-versions`. With [asdf](https://asdf-vm.com):

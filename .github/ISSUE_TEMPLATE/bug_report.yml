@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in doppel doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! A small, self-contained reproduction is the fastest way to a fix.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - "doppel gen: generating mocks"
+        - "mock: stubbing, verifying, matchers or captors"
+        - "mock: injection (Inject, Setup, Construct)"
+        - "clock: controlling time"
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the full error or failure message, as printed.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: |
+        The interface, the //doppel:mock directive or doppel gen command, and the test, trimmed
+        to the smallest version that still fails.
+      render: go
+    validations:
+      required: true
+  - type: input
+    id: doppel-version
+    attributes:
+      label: doppel version
+      description: From go.mod, or `go list -m github.com/lucian-augusto/doppel`.
+      placeholder: v0.2.0
+    validations:
+      required: true
+  - type: input
+    id: go-version
+    attributes:
+      label: Go version and OS
+      description: The output of `go version`.
+      placeholder: go version go1.27.5 linux/amd64
+    validations:
+      required: true
