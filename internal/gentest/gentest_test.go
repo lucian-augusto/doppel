@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +281,114 @@ func TestGeneratedMocksRecordArgumentsAsCalled(t *testing.T) {
 
 		if got := l.Calls().Log()[0].Args[0]; got != "changed" {
 			t.Errorf("Calls: got %v, want the caller's current contents", got)
+		}
+	})
+}
+
+// mapStore is a real Store for the spy tests.
+type mapStore struct{ m map[string]int }
+
+func (s *mapStore) Get(key string) (int, bool) { v, ok := s.m[key]; return v, ok }
+func (s *mapStore) Put(key string, value int) error {
+	s.m[key] = value
+	return nil
+}
+func (s *mapStore) Keys() []string { return slices.Sorted(maps.Keys(s.m)) }
+
+// lines is a real Logger for the spy tests.
+type lines struct{ got []string }
+
+func (l *lines) Log(level int, msg string, args ...any) {
+	l.got = append(l.got, fmt.Sprint(level, msg, args))
+}
+
+// stream is a real Stream for the spy tests.
+type stream struct{}
+
+func (stream) Read(_ context.Context, p []byte) (int, error) { return copy(p, "real"), nil }
+func (stream) Close() error                                  { return nil }
+
+func TestGeneratedSpies(t *testing.T) {
+	t.Run("generic: stubbed and forwarded calls", func(t *testing.T) {
+		impl := &mapStore{m: map[string]int{"a": 1}}
+		s := NewSpyStore[string, int](t, impl)
+		s.When().Get("missing").Return(42, true)
+
+		var st Store[string, int] = s
+		_ = st.Put("b", 2)
+		if v, _ := st.Get("missing"); v != 42 {
+			t.Errorf("Get(missing) = %d, want the stub's 42", v)
+		}
+		if v, ok := st.Get("b"); v != 2 || !ok {
+			t.Errorf("Get(b) = %d, %v; want the real 2, true", v, ok)
+		}
+		if got := st.Keys(); !slices.Equal(got, []string{"a", "b"}) {
+			t.Errorf("Keys = %v, want the real [a b]", got)
+		}
+		s.Verify().Put("b", 2).Once()
+		if n := len(s.Calls().Get()); n != 2 {
+			t.Errorf("recorded %d Get calls, want 2: stubbed and forwarded", n)
+		}
+	})
+
+	t.Run("variadic", func(t *testing.T) {
+		impl := &lines{}
+		l := NewSpyLogger(t, impl)
+		l.Log(1, "login", "user", 42)
+		l.Log(2, "plain")
+		if !slices.Equal(impl.got, []string{"1login[user 42]", "2plain[]"}) {
+			t.Errorf("real logger got %q", impl.got)
+		}
+		l.Verify().Log(1, "login", "user", 42).Once()
+	})
+
+	t.Run("fail once, then the real implementation", func(t *testing.T) {
+		errDown := errors.New("down")
+		s := NewSpyStream(t, stream{})
+		s.When().ReadMatching(mock.Any[context.Context](), mock.Any[[]byte]()).Return(0, errDown).Once()
+
+		buf := make([]byte, 4)
+		if _, err := s.Read(context.Background(), buf); !errors.Is(err, errDown) {
+			t.Fatalf("first Read: err = %v, want the stubbed error", err)
+		}
+		if n, err := s.Read(context.Background(), buf); err != nil || string(buf[:n]) != "real" {
+			t.Fatalf("second Read = %q, %v; want the real answer", buf[:n], err)
+		}
+		if err := s.Close(); err != nil { // never stubbed: forwarded
+			t.Error(err)
+		}
+	})
+
+	t.Run("delayed stub honours the context", func(t *testing.T) {
+		dclock.Test(t, func(t *testing.T) {
+			s := NewSpyStream(t, stream{})
+			s.When().ReadMatching(
+				mock.Any[context.Context](),
+				mock.Any[[]byte](),
+			).Return(
+				5,
+				nil,
+			).Delay(
+				time.Minute,
+			).Once()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if _, err := s.Read(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Read: err = %v, want DeadlineExceeded", err)
+			}
+		})
+	})
+
+	t.Run("injected with Use", func(t *testing.T) {
+		type service struct{ Log Logger }
+		impl := &lines{}
+		spy := NewSpyLogger(t, impl)
+		svc := mock.Inject[service](t, mock.Use(spy))
+		svc.Log.Log(1, "via the service")
+		spy.Verify().Log(1, "via the service").Once()
+		if len(impl.got) != 1 {
+			t.Errorf("real logger got %q, want the forwarded call", impl.got)
 		}
 	})
 }

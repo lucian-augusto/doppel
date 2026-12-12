@@ -419,6 +419,7 @@ type importData struct {
 type mockData struct {
 	Pkg        pkgNames
 	Name       string   // MockOrderRepo
+	SpyCtor    string   // NewSpyOrderRepo
 	Lower      string   // mockOrderRepo
 	Iface      string   // OrderRepo
 	TParams    string   // "[K comparable, V any]" or ""
@@ -582,6 +583,7 @@ func (b *builder) mock(name string) (mockData, error) {
 
 	m := mockData{
 		Name:       "Mock" + upperFirst(name),
+		SpyCtor:    "NewSpy" + upperFirst(name),
 		Lower:      "mock" + upperFirst(name),
 		Iface:      name,
 		WhenName:   "When",
@@ -767,7 +769,7 @@ func isResultVar(name string) bool {
 // clash with them.
 var templateLocals = map[string]bool{
 	"t": true, "opts": true, "b": true, "m": true, "w": true, "v": true, "c": true,
-	"a": true, "r": true, "fn": true, "d": true, "n": true, "err": true,
+	"a": true, "r": true, "fn": true, "d": true, "n": true, "err": true, "impl": true,
 }
 
 // checkTypeParams fails if a mock's type parameter is named like a variable,
@@ -798,7 +800,7 @@ func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
 
 // generatedNames returns the top-level names the mock m declares.
 func generatedNames(m mockData) []string {
-	names := []string{m.Name, "New" + m.Name, m.Name + "When", m.Name + "Verify", m.Name + "Calls"}
+	names := []string{m.Name, "New" + m.Name, m.SpyCtor, m.Name + "When", m.Name + "Verify", m.Name + "Calls"}
 	for _, md := range m.Methods {
 		names = append(names, md.ArgsName, md.RetsName, md.CallName)
 	}

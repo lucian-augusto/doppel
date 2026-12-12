@@ -115,6 +115,7 @@ What changed:
 | Capture arguments | `DoAndReturn` with a closure | `Run` with a closure | `mock.Captor[T]()`, then `.Last()`, `.All()` |
 | Inspect all calls | not built in | `m.Calls` (untyped) | `m.Calls().Find()`, typed structs |
 | Slow answers | `DoAndReturn` with `time.Sleep` | `.After(d)` / `.WaitUntil(ch)` | `.Delay(d)`, in fake time with `clock.Test` |
+| Wrap a real implementation | not built in | not built in | `NewSpyX(t, real)`: stub some calls, forward the rest |
 
 ## Behaviour differences
 

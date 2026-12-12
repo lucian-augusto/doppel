@@ -40,6 +40,23 @@ func NewMockFetcher(t testing.TB, opts ...mock.Option) *MockFetcher {
 	}
 }
 
+// NewSpyFetcher creates a spy of Fetcher: a MockFetcher wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyFetcher(t testing.TB, impl Fetcher, opts ...mock.Option) *MockFetcher {
+	t.Helper()
+	m := NewMockFetcher(t, opts...)
+	m.fetch.Forward(func(a MockFetcherFetchArgs) mockFetcherFetchRets {
+		r0, r1 := impl.Fetch(a.Ctx, a.Url)
+		return mockFetcherFetchRets{r0, r1}
+	})
+	return m
+}
+
 func (m *MockFetcher) Fetch(ctx context.Context, url string) ([]byte, error) {
 	m.fetch.T().Helper()
 	r := m.fetch.Invoke(MockFetcherFetchArgs{Ctx: ctx, Url: url})

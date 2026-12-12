@@ -5,6 +5,20 @@ All notable changes to doppel are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Until v1.0.0, minor
 versions may contain breaking changes; they will be listed here.
 
+## [Unreleased]
+
+### Added
+
+- **Spies.** For every mocked interface, the generator writes a `NewSpyX`
+  constructor next to `NewMockX`: a mock that wraps a real implementation. Calls a
+  stub answers get the stub's answer; every other call goes to the real
+  implementation, including calls matching a used-up stub, so a test can fail one
+  call and let the retry work. All calls are recorded, so `Verify`, `InOrder` and
+  `Calls()` see forwarded calls too. Unlike Mockito, a spy only sees calls made
+  through it, not the real implementation's calls to its own methods. Regenerate
+  your mocks to get the constructors. A type parameter named `impl` and a declared
+  `NewSpyX` now clash with the generated code and are reported.
+
 ## [0.2.0] - 2026-12-11
 
 Requires Go 1.26 or newer.
@@ -78,6 +92,7 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...v0.2.0
 [#8]: https://github.com/lucian-augusto/doppel/issues/8
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0

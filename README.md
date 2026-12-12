@@ -50,6 +50,8 @@ A few naming rules:
   `P0`, `P1`... and names that collide once capitalized get a suffix.
 - If an interface has its own `When`, `Verify` or `Calls` method, the mock's accessor
   becomes `DoppelWhen()` and so on.
+- Each interface gets two constructors: `NewMockX` for a mock and `NewSpyX` for a
+  [spy](#spies) wrapping a real implementation.
 
 To mock an interface from another package, embed it in one of yours:
 
@@ -175,10 +177,35 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 - **Verification after the fact**: `Verify().Save(...).Never()`, `Times`,
   `AtLeast`, `AtMost`, and `mock.InOrder` across mocks.
 - **Typed call history**: `repo.Calls().Find()`.
+- **Spies**: `NewSpyOrderRepo(t, realRepo)` wraps a real implementation, answering
+  the calls you stub and forwarding the rest. See [Spies](#spies).
 - **Arguments recorded as they were called**: if code reuses a slice or map after
   passing it, `Calls()`, captors, `Verify` and failure messages still show what the
   call received. See [Recorded arguments](#recorded-arguments).
 - **Concurrency-safe**, tested with `-race`.
+
+## Spies
+
+A spy wraps a real implementation, such as an in-memory repository. Calls you stub get
+the stub's answer, and every other call goes to the real object:
+
+```go
+repo := NewSpyOrderRepo(t, memRepo)
+repo.When().Save(order).Return(errTimeout).Once()
+
+err := checkout.Pay("o-1") // the first Save fails, the retry reaches memRepo
+repo.Verify().Save(order).Times(2)
+```
+
+- **Used-up stubs fall back to the real implementation**, as in the retry above.
+- **All calls are recorded**, stubbed or forwarded, so `Verify`, `InOrder` and `Calls()`
+  work on real traffic too.
+- **Calls without a stub are never unexpected.** Stubs must still be used, unless they
+  use `AnyTimes()` or the spy is `mock.Lenient()`.
+- **Only calls made through the spy are seen.** Unlike in Mockito, when the real object
+  calls one of its own methods, the call goes to the real object directly: Go has no
+  way to route it through the spy.
+- **Injection** creates plain mocks: pass a spy with `mock.Use(spy)`.
 
 ## Recorded arguments
 

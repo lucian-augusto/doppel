@@ -48,6 +48,27 @@ func NewMockOrderRepo(t testing.TB, opts ...mock.Option) *MockOrderRepo {
 	}
 }
 
+// NewSpyOrderRepo creates a spy of OrderRepo: a MockOrderRepo wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyOrderRepo(t testing.TB, impl OrderRepo, opts ...mock.Option) *MockOrderRepo {
+	t.Helper()
+	m := NewMockOrderRepo(t, opts...)
+	m.find.Forward(func(a MockOrderRepoFindArgs) mockOrderRepoFindRets {
+		r0, r1 := impl.Find(a.OrderID)
+		return mockOrderRepoFindRets{r0, r1}
+	})
+	m.save.Forward(func(a MockOrderRepoSaveArgs) mockOrderRepoSaveRets {
+		r0 := impl.Save(a.Order)
+		return mockOrderRepoSaveRets{r0}
+	})
+	return m
+}
+
 func (m *MockOrderRepo) Find(orderID string) (Order, error) {
 	m.find.T().Helper()
 	r := m.find.Invoke(MockOrderRepoFindArgs{OrderID: orderID})
@@ -256,6 +277,27 @@ func NewMockPaymentGateway(t testing.TB, opts ...mock.Option) *MockPaymentGatewa
 		refund: mock.NewMethod[MockPaymentGatewayRefundArgs, mockPaymentGatewayRefundRets](b, "Refund", []string{"payment"},
 			func(a MockPaymentGatewayRefundArgs) []any { return []any{a.Payment} }),
 	}
+}
+
+// NewSpyPaymentGateway creates a spy of PaymentGateway: a MockPaymentGateway wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyPaymentGateway(t testing.TB, impl PaymentGateway, opts ...mock.Option) *MockPaymentGateway {
+	t.Helper()
+	m := NewMockPaymentGateway(t, opts...)
+	m.charge.Forward(func(a MockPaymentGatewayChargeArgs) mockPaymentGatewayChargeRets {
+		r0 := impl.Charge(a.Payment)
+		return mockPaymentGatewayChargeRets{r0}
+	})
+	m.refund.Forward(func(a MockPaymentGatewayRefundArgs) mockPaymentGatewayRefundRets {
+		r0 := impl.Refund(a.Payment)
+		return mockPaymentGatewayRefundRets{r0}
+	})
+	return m
 }
 
 func (m *MockPaymentGateway) Charge(payment Payment) error {
