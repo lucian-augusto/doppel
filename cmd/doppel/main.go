@@ -2,11 +2,16 @@
 //
 // Usage:
 //
-//	doppel gen [-i Iface1,Iface2] [-o file_test.go] [packages]
+//	doppel gen [-i Iface1,path/to/pkg.Iface2] [-o file_test.go] [packages]
 //
 // With no -i, every interface whose doc comment contains //doppel:mock is
-// mocked. Mocks for each package are written to doppel_mocks_test.go in
-// that package's directory. Typical use, after `go get -tool
+// mocked. -i names the interfaces instead: Name for one of the package's
+// own, path/to/pkg.Name for one of another package (such as
+// net/http.RoundTripper), whose mock is written into the one package given.
+// Name=Other names the mock MockOther instead of MockName.
+//
+// Mocks for each package are written to doppel_mocks_test.go in that
+// package's directory. Typical use, after `go get -tool
 // github.com/lucian-augusto/doppel/cmd/doppel`:
 //
 //	//go:generate go tool doppel gen
@@ -30,12 +35,13 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "gen" {
-		fmt.Fprintln(stderr, "usage: doppel gen [-i Iface1,Iface2] [-o file_test.go] [packages]")
+		fmt.Fprintln(stderr, "usage: doppel gen [-i Iface1,path/to/pkg.Iface2] [-o file_test.go] [packages]")
 		return 2
 	}
 	fs := flag.NewFlagSet("doppel gen", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	ifaces := fs.String("i", "", "comma-separated interfaces to mock (default: those marked "+gen.Directive+")")
+	ifaces := fs.String("i", "", "comma-separated interfaces to mock: Name, or path/to/pkg.Name for another "+
+		"package's; Name=Other renames the mock (default: those marked "+gen.Directive+")")
 	out := fs.String("o", gen.DefaultOutput, "_test.go file name written in each package's directory")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2

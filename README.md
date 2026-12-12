@@ -53,7 +53,39 @@ A few naming rules:
 - Each interface gets two constructors: `NewMockX` for a mock and `NewSpyX` for a
   [spy](#spies) wrapping a real implementation.
 
-To mock an interface from another package, embed it in one of yours:
+### Interfaces from other packages
+
+Name an interface of another package (the standard library, a dependency, or another
+package of your module) with its import path:
+
+```go
+//go:generate go tool doppel gen -o doppel_foreign_mocks_test.go -i net/http.RoundTripper,io.Writer
+```
+
+This writes `MockRoundTripper` and `MockWriter`, with their spy constructors, into your
+package's test files: nothing is added to your package. They are registered for the
+original interfaces, so `mock.Inject` and `mock.Construct` fill fields and parameters of
+type `http.RoundTripper` with them.
+
+- `-i` takes your package's own interfaces (`OrderRepo`) and other packages'
+  (`net/http.RoundTripper`) in the same list. With `-i`, `//doppel:mock` directives are
+  ignored, so use a second `go:generate` line and output file, as above, to keep them.
+- If two mocks would get the same name, rename one with `=`:
+  `-i io.Writer=IOWriter` gives `MockIOWriter` and `NewSpyIOWriter`.
+- Mocks of other packages' interfaces are written into one package, so run it for a
+  single package, not `./...`.
+- Some interfaces can't be implemented outside their package, and are refused with
+  the reason: those with unexported methods (such as `testing.TB`), those whose
+  methods use unexported types, those using types from an `internal` package
+  yours can't import, and those declared in a program (`package main`).
+- Other packages are read for the platform you generate on. An interface declared,
+  or using types declared, only for some operating systems or architectures (in a
+  file like `x_linux.go`, or behind a `//go:build` constraint) generates mocks that
+  don't compile on the others. That isn't detected yet: mock such interfaces only
+  where they exist on every platform you test on.
+
+Embedding the interface in one of yours also works, and gives a mock named after your
+interface:
 
 ```go
 //doppel:mock

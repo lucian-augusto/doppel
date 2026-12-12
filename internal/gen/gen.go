@@ -45,8 +45,11 @@ type Config struct {
 	Dir string
 	// Patterns are package patterns, as for go build (default ".").
 	Patterns []string
-	// Interfaces names the interfaces to mock. If empty, every interface
-	// whose doc comment contains the //doppel:mock directive is mocked.
+	// Interfaces names the interfaces to mock: Name for one declared in
+	// the package, path/to/pkg.Name for one of another package (written into
+	// the single package Patterns match), each optionally followed by =Other
+	// to name its mock MockOther. If empty, every interface whose doc comment
+	// contains the //doppel:mock directive is mocked.
 	Interfaces []string
 	// Output is the file name written in each package's directory.
 	Output string
@@ -88,6 +91,35 @@ func Generate(cfg Config) ([]File, error) {
 		return nil, fmt.Errorf("load packages:\n  %s", strings.Join(loadErrs, "\n  "))
 	}
 
+	specs, err := parseInterfaces(cfg.Interfaces)
+	if err != nil {
+		return nil, err
+	}
+	byName := len(specs) > 0
+	var localNames []string
+	aliases := map[string]string{} // local interface -> mock name chosen with =
+	var foreign []ifaceSpec
+	for _, sp := range specs {
+		if sp.Path == "" {
+			localNames = append(localNames, sp.Name)
+			aliases[sp.Name] = sp.Alias
+		} else {
+			foreign = append(foreign, sp)
+		}
+	}
+	var foreignTargets []target
+	if len(foreign) > 0 {
+		if len(pkgs) != 1 {
+			return nil, fmt.Errorf("-i names interfaces of other packages (%s), so it needs exactly one package "+
+				"to write their mocks into, but %s matches %d",
+				foreign[0].Arg, strings.Join(cfg.Patterns, " "), len(pkgs))
+		}
+		foreignTargets, err = loadForeign(cfg.Dir, pkgs[0].PkgPath, foreign)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// Every problem is collected and reported together, and then nothing is
 	// generated: a run either writes every mock asked for or none.
 	var errs []error
@@ -95,12 +127,12 @@ func Generate(cfg Config) ([]File, error) {
 	found := map[string]bool{}
 	unusable := map[string]error{} // the first unusable declaration of each -i name
 	for _, p := range pkgs {
-		decls, err := unusableDecls(p, cfg.Interfaces, cfg.Output)
+		decls, err := unusableDecls(p, localNames, byName, cfg.Output)
 		if err != nil {
 			return nil, err
 		}
 		for _, d := range decls {
-			if len(cfg.Interfaces) == 0 {
+			if !byName {
 				errs = append(errs, d.err) // a marked interface can't be mocked where it is
 				continue
 			}
@@ -108,24 +140,27 @@ func Generate(cfg Config) ([]File, error) {
 				unusable[d.name] = d.err
 			}
 		}
-		names, err := selectInterfaces(p, cfg.Interfaces)
+		names, err := selectInterfaces(p, localNames, byName)
 		if err != nil {
 			return nil, err
 		}
-		if len(names) == 0 {
-			continue
-		}
+		var targets []target
 		for _, n := range names {
 			found[n] = true
+			targets = append(targets, target{pkg: p.Types, name: n, alias: aliases[n]})
 		}
-		f, err := generatePackage(p, names, cfg.Output)
+		targets = append(targets, foreignTargets...) // only when p is the one package
+		if len(targets) == 0 {
+			continue
+		}
+		f, err := generatePackage(p, targets, cfg.Output)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		files = append(files, f)
 	}
-	for _, n := range cfg.Interfaces {
+	for _, n := range localNames {
 		switch {
 		case found[n]:
 		case unusable[n] != nil:
@@ -142,6 +177,138 @@ func Generate(cfg Config) ([]File, error) {
 			strings.Join(cfg.Patterns, " "), Directive)
 	}
 	return files, nil
+}
+
+// ifaceSpec is one interface named with -i: Name, or Path.Name for an
+// interface of another package, optionally followed by =Alias to name its
+// mock MockAlias instead of MockName.
+type ifaceSpec struct {
+	Arg   string // as written
+	Path  string // "" for an interface of the package being generated
+	Name  string
+	Alias string
+}
+
+func parseInterfaces(args []string) ([]ifaceSpec, error) {
+	var specs []ifaceSpec
+	seen := map[string]bool{}
+	for _, arg := range args {
+		sp := ifaceSpec{Arg: arg}
+		ref, alias, hasAlias := strings.Cut(arg, "=")
+		if hasAlias {
+			if !token.IsIdentifier(alias) {
+				return nil, fmt.Errorf("-i %s: %q is not a valid name for the mock", arg, alias)
+			}
+			sp.Alias = alias
+		}
+		if i := strings.LastIndex(ref, "."); i >= 0 {
+			sp.Path, sp.Name = ref[:i], ref[i+1:]
+			if sp.Path == "" || strings.HasPrefix(sp.Path, ".") || strings.HasSuffix(sp.Path, "/") {
+				return nil, fmt.Errorf("-i %s: name an interface of another package by its import path, "+
+					"such as net/http.RoundTripper", arg)
+			}
+		} else {
+			sp.Name = ref
+		}
+		if !token.IsIdentifier(sp.Name) {
+			return nil, fmt.Errorf("-i %s: %q is not an interface name", arg, sp.Name)
+		}
+		if seen[ref] {
+			return nil, fmt.Errorf("-i names %s more than once", ref)
+		}
+		seen[ref] = true
+		specs = append(specs, sp)
+	}
+	return specs, nil
+}
+
+// target is an interface to mock: one declared in the package being
+// generated, or in another package (named with -i path.Name).
+type target struct {
+	pkg   *types.Package
+	name  string
+	alias string // the mock's name without "Mock", if chosen with =
+}
+
+// loadForeign loads the packages of the interfaces named with a path and
+// checks they can be used from the package at into.
+func loadForeign(dir, into string, specs []ifaceSpec) ([]target, error) {
+	var paths []string
+	for _, sp := range specs {
+		if !slices.Contains(paths, sp.Path) {
+			paths = append(paths, sp.Path)
+		}
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Mode: packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
+		Dir:  dir,
+	}, paths...)
+	if err != nil {
+		return nil, fmt.Errorf("load packages: %w", err)
+	}
+	byPath := map[string]*packages.Package{}
+	var errs []error
+	for _, p := range pkgs {
+		byPath[p.PkgPath] = p
+		for _, e := range p.Errors {
+			errs = append(errs, fmt.Errorf("load %s: %s", p.PkgPath, e.Msg))
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	var targets []target
+	for _, sp := range specs {
+		p := byPath[sp.Path]
+		switch {
+		case p == nil || p.Types == nil:
+			errs = append(errs, fmt.Errorf("-i %s: package %s not found", sp.Arg, sp.Path))
+		case p.Name == "main":
+			errs = append(errs, fmt.Errorf("-i %s: %s is a program (package main), which can't be imported: "+
+				"move the interface to a package the program imports", sp.Arg, sp.Path))
+		case sp.Path == into:
+			errs = append(errs, fmt.Errorf("-i %s: %s is the package the mocks are written into: "+
+				"name the interface without its package path", sp.Arg, sp.Path))
+		case !canImport(into, sp.Path):
+			errs = append(errs, fmt.Errorf("-i %s: %s is an internal package that %s can't import",
+				sp.Arg, sp.Path, into))
+		case imports(p, into):
+			errs = append(errs, fmt.Errorf("-i %s: %s imports %s, so its mocks there would make an import cycle",
+				sp.Arg, sp.Path, into))
+		default:
+			targets = append(targets, target{pkg: p.Types, name: sp.Name, alias: sp.Alias})
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return targets, nil
+}
+
+// imports reports whether p depends on the package at path, directly or not.
+func imports(p *packages.Package, path string) bool {
+	found := false
+	packages.Visit([]*packages.Package{p}, func(q *packages.Package) bool {
+		if q != p && q.PkgPath == path {
+			found = true
+		}
+		return !found
+	}, nil)
+	return found
+}
+
+// canImport reports whether the package at importer may import path, given
+// Go's rule for internal directories: only the tree rooted at the parent of
+// "internal" may import what is inside it.
+func canImport(importer, path string) bool {
+	parts := strings.Split(path, "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i] == "internal" {
+			parent := strings.Join(parts[:i], "/")
+			return parent != "" && (importer == parent || strings.HasPrefix(importer, parent+"/"))
+		}
+	}
+	return true
 }
 
 // checkOutput fails unless output names a _test.go file that the go tool
@@ -162,7 +329,7 @@ func checkOutput(output string) error {
 
 // selectInterfaces returns the names to mock in p, in source order. Files
 // limited to some platforms are left out: unusableDecls reports those.
-func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
+func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]string, error) {
 	var names []string
 	for _, f := range p.Syntax {
 		// PositionFor without line directives: the file's real name, not
@@ -170,7 +337,7 @@ func selectInterfaces(p *packages.Package, wanted []string) ([]string, error) {
 		if limitsBuilds(f, goMinor(p)) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
 			continue
 		}
-		names = append(names, interfacesIn(f, wanted)...)
+		names = append(names, interfacesIn(f, wanted, byName)...)
 	}
 	return names, nil
 }
@@ -186,7 +353,7 @@ type unusableDecl struct {
 // mock of them would not compile everywhere: in a file limited to some
 // platforms, or in a _test.go file. Files the current build leaves out
 // are parsed too, so the result doesn't depend on the OS it runs on.
-func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusableDecl, error) {
+func unusableDecls(p *packages.Package, wanted []string, byName bool, output string) ([]unusableDecl, error) {
 	fset := token.NewFileSet()
 	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
 	if len(files) == 0 {
@@ -226,7 +393,7 @@ func unusableDecls(p *packages.Package, wanted []string, output string) ([]unusa
 		default:
 			continue
 		}
-		for _, n := range interfacesIn(f, wanted) {
+		for _, n := range interfacesIn(f, wanted, byName) {
 			err := fmt.Errorf("%s.%s is declared in %s, %s", p.PkgPath, n, filepath.Base(name), problem)
 			decls = append(decls, unusableDecl{name: n, err: err})
 		}
@@ -346,8 +513,8 @@ func buildConstraints(f *ast.File) []constraint.Expr {
 }
 
 // interfacesIn returns the interfaces declared in f that are named in
-// wanted or, if wanted is empty, marked with the directive.
-func interfacesIn(f *ast.File, wanted []string) []string {
+// wanted or, unless byName, marked with the directive.
+func interfacesIn(f *ast.File, wanted []string, byName bool) []string {
 	var names []string
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
@@ -360,7 +527,7 @@ func interfacesIn(f *ast.File, wanted []string) []string {
 				continue
 			}
 			name := ts.Name.Name
-			if len(wanted) > 0 {
+			if byName {
 				if slices.Contains(wanted, name) {
 					names = append(names, name)
 				}
@@ -421,7 +588,9 @@ type mockData struct {
 	Name       string   // MockOrderRepo
 	SpyCtor    string   // NewSpyOrderRepo
 	Lower      string   // mockOrderRepo
-	Iface      string   // OrderRepo
+	Iface      string   // OrderRepo, or net/http.RoundTripper for another package's: for messages
+	Ref        string   // the interface as written in the generated code: OrderRepo, http.RoundTripper
+	Foreign    bool     // declared in another package
 	TParams    string   // "[K comparable, V any]" or ""
 	TArgs      string   // "[K, V]" or ""
 	TNames     []string // the type parameters' names: K, V
@@ -474,8 +643,8 @@ type builder struct {
 // declaredHere marks, in builder.used, a name the package itself declares.
 const declaredHere = "(declared in the package)"
 
-func generatePackage(p *packages.Package, names []string, output string) (File, error) {
-	declared, err := declaredNames(p, output)
+func generatePackage(p *packages.Package, targets []target, output string) (File, error) {
+	declared, registered, err := declaredNames(p, output)
 	if err != nil {
 		return File{}, err
 	}
@@ -499,10 +668,12 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 	}
 
 	data := fileData{Package: p.Name, Pkg: pkg}
-	for _, n := range names {
-		m, err := b.mock(n)
+	var errs []error // every interface that can't be mocked, reported together
+	for _, tg := range targets {
+		m, err := b.mock(tg)
 		if err != nil {
-			return File{}, fmt.Errorf("%s.%s: %w", p.PkgPath, n, err)
+			errs = append(errs, fmt.Errorf("%s.%s: %w", tg.pkg.Path(), tg.name, err))
+			continue
 		}
 		m.Pkg = pkg
 		data.Mocks = append(data.Mocks, m)
@@ -510,11 +681,20 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 			data.Registered = append(data.Registered, m)
 		}
 	}
+	if len(errs) > 0 {
+		return File{}, errors.Join(errs...)
+	}
 	if err := checkGeneratedNames(p, data.Mocks, declared); err != nil {
 		return File{}, err
 	}
 	if err := b.checkTypeParams(p, data.Mocks); err != nil {
 		return File{}, err
+	}
+	for _, m := range data.Registered {
+		if other, ok := registered[m.desc(p)]; ok {
+			return File{}, fmt.Errorf("%s: already mocked for injection by %s; registering %s for it too "+
+				"would make every test in the package panic: mock it in one file only", m.desc(p), other, m.Name)
+		}
 	}
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {
@@ -555,10 +735,17 @@ func generatePackage(p *packages.Package, names []string, output string) (File, 
 	return File{Path: filepath.Join(dir, output), Content: src, Mocks: mocks}, nil
 }
 
-func (b *builder) mock(name string) (mockData, error) {
-	obj, ok := b.pkg.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
+func (b *builder) mock(tg target) (mockData, error) {
+	name := tg.name
+	foreign := tg.pkg.Path() != b.pkg.Path()
+	obj, ok := tg.pkg.Scope().Lookup(name).(*types.TypeName)
+	switch {
+	case !ok && foreign:
+		return mockData{}, fmt.Errorf("not found, or not a type")
+	case !ok:
 		return mockData{}, fmt.Errorf("not a type")
+	case foreign && !obj.Exported():
+		return mockData{}, fmt.Errorf("is unexported in package %s: it can't be used here", tg.pkg.Path())
 	}
 	if _, ok := obj.Type().(*types.Alias); ok {
 		return mockData{}, fmt.Errorf(
@@ -581,11 +768,17 @@ func (b *builder) mock(name string) (mockData, error) {
 		return mockData{}, fmt.Errorf("has no methods")
 	}
 
+	base := upperFirst(name)
+	if tg.alias != "" {
+		base = upperFirst(tg.alias)
+	}
 	m := mockData{
-		Name:       "Mock" + upperFirst(name),
-		SpyCtor:    "NewSpy" + upperFirst(name),
-		Lower:      "mock" + upperFirst(name),
+		Name:       "Mock" + base,
+		SpyCtor:    "NewSpy" + base,
+		Lower:      "mock" + base,
 		Iface:      name,
+		Ref:        name,
+		Foreign:    foreign,
 		WhenName:   "When",
 		VerifyName: "Verify",
 		CallsName:  "Calls",
@@ -593,6 +786,13 @@ func (b *builder) mock(name string) (mockData, error) {
 	if tps := named.TypeParams(); tps.Len() > 0 {
 		var decl, args []string
 		for tp := range tps.TypeParams() {
+			if why := b.unusable(tp.Constraint(), map[types.Type]bool{}); why != "" {
+				return mockData{}, fmt.Errorf(
+					"type parameter %s %s, so it cannot be written here",
+					tp.Obj().Name(),
+					why,
+				)
+			}
 			decl = append(decl, tp.Obj().Name()+" "+b.typeString(tp.Constraint()))
 			args = append(args, tp.Obj().Name())
 		}
@@ -601,6 +801,10 @@ func (b *builder) mock(name string) (mockData, error) {
 		m.TArgs = "[" + strings.Join(args, ", ") + "]"
 	}
 	m.Self = m.Name + m.TArgs
+	if foreign {
+		m.Iface = tg.pkg.Path() + "." + name
+		m.Ref = b.qualifier(tg.pkg) + "." + name
+	}
 
 	methodNames := map[string]bool{}
 	for fn := range iface.Methods() {
@@ -627,9 +831,12 @@ func (b *builder) mock(name string) (mockData, error) {
 
 	fields := map[string]bool{}
 	for fn := range iface.Methods() {
-		if !fn.Exported() && fn.Pkg() != b.pkg {
+		if !fn.Exported() && fn.Pkg().Path() != b.pkg.Path() {
 			return mockData{}, fmt.Errorf("method %s is unexported in package %s: it cannot be implemented here",
 				fn.Name(), fn.Pkg().Path())
+		}
+		if why := b.unusable(fn.Signature(), map[types.Type]bool{}); why != "" {
+			return mockData{}, fmt.Errorf("method %s %s, so it cannot be implemented here", fn.Name(), why)
 		}
 		md := b.method(fn)
 		md.ArgsName = m.Name + md.TName + "Args"
@@ -700,6 +907,90 @@ func (b *builder) method(fn *types.Func) methodData {
 	return md
 }
 
+// unusable says why t can't be written in the package being generated, or
+// returns "": it names an unexported type or struct field of another
+// package, or a type from an internal package this one can't import.
+func (b *builder) unusable(t types.Type, seen map[types.Type]bool) string {
+	if seen[t] {
+		return ""
+	}
+	seen[t] = true
+	here := b.pkg.Path()
+	named := func(obj *types.TypeName, args *types.TypeList) string {
+		if p := obj.Pkg(); p != nil && p.Path() != here {
+			switch {
+			case !obj.Exported():
+				return fmt.Sprintf("uses %s.%s, which is unexported", p.Path(), obj.Name())
+			case !canImport(here, p.Path()):
+				return fmt.Sprintf("uses %s.%s, from an internal package %s can't import", p.Path(), obj.Name(), here)
+			}
+		}
+		for a := range args.Types() {
+			if why := b.unusable(a, seen); why != "" {
+				return why
+			}
+		}
+		return ""
+	}
+	switch t := t.(type) {
+	case *types.Named:
+		return named(t.Obj(), t.TypeArgs())
+	case *types.Alias:
+		return named(t.Obj(), t.TypeArgs())
+	case *types.Pointer:
+		return b.unusable(t.Elem(), seen)
+	case *types.Slice:
+		return b.unusable(t.Elem(), seen)
+	case *types.Array:
+		return b.unusable(t.Elem(), seen)
+	case *types.Chan:
+		return b.unusable(t.Elem(), seen)
+	case *types.Map:
+		if why := b.unusable(t.Key(), seen); why != "" {
+			return why
+		}
+		return b.unusable(t.Elem(), seen)
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{t.Params(), t.Results()} {
+			for v := range tuple.Variables() {
+				if why := b.unusable(v.Type(), seen); why != "" {
+					return why
+				}
+			}
+		}
+	case *types.Struct:
+		for f := range t.Fields() {
+			if !f.Exported() && f.Pkg() != nil && f.Pkg().Path() != here {
+				return fmt.Sprintf("uses a struct with field %s, unexported in %s", f.Name(), f.Pkg().Path())
+			}
+			if why := b.unusable(f.Type(), seen); why != "" {
+				return why
+			}
+		}
+	case *types.Interface:
+		for i := range t.NumEmbeddeds() {
+			if why := b.unusable(t.EmbeddedType(i), seen); why != "" {
+				return why
+			}
+		}
+		for fn := range t.Methods() {
+			if !fn.Exported() && fn.Pkg() != nil && fn.Pkg().Path() != here {
+				return fmt.Sprintf("uses an interface with method %s, unexported in %s", fn.Name(), fn.Pkg().Path())
+			}
+			if why := b.unusable(fn.Type(), seen); why != "" {
+				return why
+			}
+		}
+	case *types.Union:
+		for term := range t.Terms() {
+			if why := b.unusable(term.Type(), seen); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
 var errorType = types.Universe.Lookup("error").Type()
 
 func isContext(t types.Type) bool {
@@ -745,7 +1036,7 @@ func (b *builder) typeString(t types.Type) string {
 }
 
 func (b *builder) qualifier(p *types.Package) string {
-	if p == b.pkg {
+	if p.Path() == b.pkg.Path() { // by path: other packages' types are loaded separately
 		return ""
 	}
 	if alias, ok := b.imports[p.Path()]; ok { // including mock, time and testing
@@ -776,7 +1067,10 @@ var templateLocals = map[string]bool{
 // a built-in, a type or an import the generated code uses.
 func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
 	for _, m := range mocks {
-		typeNames := append(generatedNames(m), m.Iface)
+		typeNames := generatedNames(m)
+		if !m.Foreign {
+			typeNames = append(typeNames, m.Iface)
+		}
 		for _, tp := range m.TNames {
 			what := ""
 			switch {
@@ -791,11 +1085,27 @@ func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
 			default:
 				continue
 			}
-			return fmt.Errorf("%s.%s: type parameter %s has the same name as %s in the generated code; rename it",
-				p.PkgPath, m.Iface, tp, what)
+			return fmt.Errorf("%s: type parameter %s has the same name as %s in the generated code; rename it",
+				m.desc(p), tp, what)
 		}
 	}
 	return nil
+}
+
+// desc names m's interface in messages: path.Name.
+func (m mockData) desc(p *packages.Package) string {
+	if m.Foreign {
+		return m.Iface
+	}
+	return p.PkgPath + "." + m.Iface
+}
+
+// renameHint says how to give m's mock another name.
+func (m mockData) renameHint() string {
+	if m.Foreign {
+		return "name the mock with -i " + m.Iface + "=OtherName"
+	}
+	return "the interface"
 }
 
 // generatedNames returns the top-level names the mock m declares.
@@ -815,15 +1125,16 @@ func checkGeneratedNames(p *packages.Package, mocks []mockData, declared map[str
 		for _, n := range generatedNames(m) {
 			if where, ok := declared[n]; ok {
 				if file, ok := strings.CutSuffix(where, generatedMark); ok {
-					return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s, a generated file: "+
-						"delete it, or generate %s into it again", p.PkgPath, m.Iface, n, file, m.Iface)
+					return fmt.Errorf("%s: its mock's name %s is already declared in %s, a generated file: "+
+						"delete it, or generate %s into it again", m.desc(p), n, file, m.Iface)
 				}
-				return fmt.Errorf("%s.%s: its mock's name %s is already declared in %s; rename it or the interface",
-					p.PkgPath, m.Iface, n, where)
+				return fmt.Errorf("%s: its mock's name %s is already declared in %s; rename it or %s",
+					m.desc(p), n, where, m.renameHint())
 			}
 			if other, ok := owner[n]; ok && other != m.Iface {
-				return fmt.Errorf("%s: interfaces %s and %s both generate %s; rename one of them",
-					p.PkgPath, other, m.Iface, n)
+				return fmt.Errorf("%s: interfaces %s and %s both generate %s; rename one of them, "+
+					"or name its mock with -i %s=OtherName",
+					p.PkgPath, other, m.Iface, n, m.Iface)
 			}
 			owner[n] = m.Iface
 		}
@@ -840,8 +1151,9 @@ const generatedMark = " (generated)"
 // (other than output), which share the generated file's scope, and in files
 // the current build leaves out but others include: neither is part of p's
 // type information.
-func declaredNames(p *packages.Package, output string) (map[string]string, error) {
+func declaredNames(p *packages.Package, output string) (map[string]string, map[string]string, error) {
 	names := map[string]string{}
+	regs := map[string]string{} // interface (path.Name) -> "MockX in file", from other generated files
 	for _, n := range p.Types.Scope().Names() {
 		pos := p.Fset.PositionFor(p.Types.Scope().Lookup(n).Pos(), false)
 		names[n] = "package " + p.Name
@@ -851,12 +1163,12 @@ func declaredNames(p *packages.Package, output string) (map[string]string, error
 	}
 	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
 	if len(files) == 0 {
-		return names, nil
+		return names, regs, nil
 	}
 	dir := filepath.Dir(files[0])
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+		return nil, nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
 	}
 	// The package's test files, and the files the current build leaves out,
 	// which other builds include.
@@ -878,10 +1190,55 @@ func declaredNames(p *packages.Package, output string) (map[string]string, error
 		where := filepath.Base(name)
 		if ast.IsGenerated(f) {
 			where += generatedMark
+			addRegistrations(regs, f, p.PkgPath, filepath.Base(name))
 		}
 		addTopLevelNames(names, f, where)
 	}
-	return names, nil
+	return names, regs, nil
+}
+
+// addRegistrations records the mock.Register[I](NewMockX) calls in f, a
+// generated file, by I's path.Name: a test binary can register only one
+// mock per interface, so another file must not register I again.
+func addRegistrations(regs map[string]string, f *ast.File, pkgPath, file string) {
+	imports := map[string]string{} // name in f -> import path
+	for _, imp := range f.Imports {
+		ip, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := path.Base(ip) // generated files alias every import whose name differs
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		imports[name] = ip
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			return true
+		}
+		idx, ok := call.Fun.(*ast.IndexExpr)
+		if !ok {
+			return true
+		}
+		if sel, ok := idx.X.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Register" {
+			return true
+		}
+		var iface string
+		switch t := idx.Index.(type) {
+		case *ast.Ident:
+			iface = pkgPath + "." + t.Name
+		case *ast.SelectorExpr:
+			if x, ok := t.X.(*ast.Ident); ok && imports[x.Name] != "" {
+				iface = imports[x.Name] + "." + t.Sel.Name
+			}
+		}
+		if ctor, ok := call.Args[0].(*ast.Ident); ok && iface != "" {
+			regs[iface] = strings.TrimPrefix(ctor.Name, "New") + " in " + file
+		}
+		return true
+	})
 }
 
 // addTopLevelNames records the package-level names f declares, as declared

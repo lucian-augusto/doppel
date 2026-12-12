@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,14 +14,19 @@ import (
 // TestCheckedInMocksAreUpToDate fails when a generated file in the repo no
 // longer matches what the generator produces. Fix it with `go generate ./...`.
 func TestCheckedInMocksAreUpToDate(t *testing.T) {
-	for _, dir := range []string{
-		"../gentest",
-		"../gentest/clash",
-		"../../examples/checkout",
-		"../../examples/backoff",
+	for _, cfg := range []Config{
+		{Dir: "../gentest"},
+		{Dir: "../gentest", Output: "doppel_foreign_mocks_test.go", Interfaces: []string{ // as its go:generate line
+			"net/http.RoundTripper",
+			"io.Writer=IOWriter",
+			"github.com/lucian-augusto/doppel/internal/gentest/other.Source",
+		}},
+		{Dir: "../gentest/clash"},
+		{Dir: "../../examples/checkout"},
+		{Dir: "../../examples/backoff"},
 	} {
-		t.Run(dir, func(t *testing.T) {
-			files, err := Generate(Config{Dir: dir})
+		t.Run(cfg.Dir+"/"+cfg.Output, func(t *testing.T) {
+			files, err := Generate(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -440,5 +446,133 @@ func TestNamesInFilesTheBuildLeavesOut(t *testing.T) {
 	}
 	if want := `doppelmock "github.com/lucian-augusto/doppel/mock"`; !strings.Contains(string(files[0].Content), want) {
 		t.Errorf("the mock package is not imported as doppelmock:\n%s", files[0].Content)
+	}
+}
+
+const foreignLib = "github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/lib"
+
+func generateForeign(ifaces ...string) ([]File, error) {
+	return Generate(Config{Dir: "testdata/foreign/target", Interfaces: ifaces})
+}
+
+func TestForeignInterfaces(t *testing.T) {
+	files, err := generateForeign("io.Writer=IOWriter", "Writer", foreignLib+".Store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(files[0].Content)
+	for _, want := range []string{
+		"type MockIOWriter struct",
+		"var _ io.Writer = (*MockIOWriter)(nil)",
+		"func NewSpyIOWriter(t testing.TB, impl io.Writer,",
+		"mock.Register[io.Writer](NewMockIOWriter)",
+		"type MockWriter struct", // the local one, named with -i next to the foreign ones
+		"func NewMockStore[K comparable, V any](",
+		"var _ lib.Store[K, V] = (*MockStore[K, V])(nil)",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated code lacks %q", want)
+		}
+	}
+	if strings.Contains(src, "Register[lib.Store") {
+		t.Error("a generic foreign mock is registered: only the user can choose its type arguments")
+	}
+}
+
+// With -i, interfaces marked with the directive are left out, as before:
+// naming only foreign interfaces doesn't bring the marked local ones in.
+func TestForeignInterfacesOnly(t *testing.T) {
+	files, err := generateForeign("io.Reader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(files[0].Mocks, []string{"MockReader"}) {
+		t.Errorf("mocks = %v, want only MockReader", files[0].Mocks)
+	}
+}
+
+func TestForeignInterfacesRefused(t *testing.T) {
+	tests := []struct {
+		name   string
+		ifaces []string
+		want   string
+	}{
+		{"name clash", []string{"Writer", "io.Writer"},
+			"interfaces Writer and io.Writer both generate MockWriter; rename one of them, " +
+				"or name its mock with -i io.Writer=OtherName"},
+		{"unexported method", []string{"testing.TB"},
+			"testing.TB: method private is unexported in package testing: it cannot be implemented here"},
+		{"unexported type in a method", []string{foreignLib + ".UsesHidden"},
+			"lib.UsesHidden: method Do uses " + foreignLib + ".hidden, which is unexported, so it cannot be"},
+		{"internal type in a method", []string{foreignLib + ".UsesInternal"},
+			"method Do uses " + foreignLib + "/internal/x.Opt, from an internal package"},
+		{"unexported struct field", []string{foreignLib + ".UsesUnexportedField"},
+			"method Do uses a struct with field n, unexported in " + foreignLib},
+		{"unexported interface", []string{foreignLib + ".unexported"}, "is unexported in package " + foreignLib},
+		{"alias", []string{foreignLib + ".Alias"}, "is a type alias"},
+		{"not found", []string{foreignLib + ".Nope"}, foreignLib + ".Nope: not found, or not a type"},
+		{"internal package", []string{foreignLib + "/internal/x.Iface"}, "is an internal package that"},
+		{"import cycle", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/cyclelib.Iface"},
+			"imports github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/target, " +
+				"so its mocks there would make an import cycle"},
+		{"the package itself", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/target.Writer"},
+			"is the package the mocks are written into: name the interface without its package path"},
+		{"missing package", []string{"example.invalid/nope.Iface"}, "example.invalid/nope"},
+		{"program", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/tool.Runner"},
+			"is a program (package main), which can't be imported"},
+		{"relative path", []string{"./lib.Store"}, "name an interface of another package by its import path"},
+		{"bad mock name", []string{"io.Writer=1st"}, `"1st" is not a valid name for the mock`},
+		{"twice", []string{"io.Writer", "io.Writer=W"}, "-i names io.Writer more than once"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := generateForeign(tt.ifaces...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// Every interface that can't be mocked is reported, not only the first.
+func TestForeignInterfacesRefusedTogether(t *testing.T) {
+	_, err := generateForeign(foreignLib+".UsesHidden", "testing.TB")
+	if err == nil || !strings.Contains(err.Error(), "lib.UsesHidden: method Do") ||
+		!strings.Contains(err.Error(), "testing.TB: method private") {
+		t.Errorf("err = %v, want both interfaces reported", err)
+	}
+}
+
+// A test binary registers one mock per interface: mocking an interface in a
+// second generated file, under another name, would panic in Register.
+func TestInterfaceRegisteredInAnotherFile(t *testing.T) {
+	const pkg = "github.com/lucian-augusto/doppel/internal/gen/testdata/registered"
+	tests := []struct {
+		iface, want string
+	}{
+		{"io.Writer=IOW", "io.Writer: already mocked for injection by MockWriter in old_mocks_test.go; " +
+			"registering MockIOW for it too would make every test in the package panic"},
+		{"Repo=OtherRepo", pkg + ".Repo: already mocked for injection by MockRepo in old_mocks_test.go"},
+	}
+	for _, tt := range tests {
+		_, err := Generate(Config{Dir: "testdata/registered", Interfaces: []string{tt.iface}})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("-i %s: err = %v, want it to contain %q", tt.iface, err, tt.want)
+		}
+	}
+	// Generating the same file again replaces it, so its registrations don't count.
+	if _, err := Generate(Config{Dir: "testdata/registered", Output: "old_mocks_test.go",
+		Interfaces: []string{"Repo", "io.Writer"}}); err != nil {
+		t.Errorf("regenerating old_mocks_test.go: %v", err)
+	}
+}
+
+// Foreign mocks are written into one package: with several, it's unclear
+// which.
+func TestForeignInterfacesNeedOnePackage(t *testing.T) {
+	_, err := Generate(Config{Dir: "testdata/foreign", Patterns: []string{"./target", "./lib"},
+		Interfaces: []string{"io.Writer"}})
+	if err == nil || !strings.Contains(err.Error(), "needs exactly one package to write their mocks into") {
+		t.Errorf("err = %v", err)
 	}
 }

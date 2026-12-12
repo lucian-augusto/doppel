@@ -177,15 +177,15 @@ A shorter form is being discussed in
 |---|---|---|
 | gomock | `mockgen -source=file.go -destination=...` | the command line |
 | mockery | `mockery` with a `.mockery.yaml` | the config file |
-| doppel | `go tool doppel gen` in a `//go:generate` line | `//doppel:mock` above each interface, or `-i Name,...` |
+| doppel | `go tool doppel gen` in a `//go:generate` line | `//doppel:mock` above each interface, or `-i Name,...` (`-i net/http.RoundTripper` for another package's) |
 
 doppel writes `doppel_mocks_test.go` next to the interfaces: test-only, in the same
 package, so mocks never become part of your package's API. To mock another package's
-interface, embed it in one of yours:
+interface, as you would pass its package and name to `mockgen`, name it with its
+import path:
 
 ```go
-//doppel:mock
-type Transport interface{ http.RoundTripper }
+//go:generate go tool doppel gen -o doppel_foreign_mocks_test.go -i net/http.RoundTripper
 ```
 
 ## Beyond mocking

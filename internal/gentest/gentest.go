@@ -1,9 +1,11 @@
 // Package gentest holds interfaces that exercise the generator's edge cases.
-// Their mocks are generated into doppel_mocks_test.go (kept up to date by a
-// test in internal/gen) and exercised by gentest_test.go.
+// Their mocks are generated into doppel_mocks_test.go, and mocks of other
+// packages' interfaces into doppel_foreign_mocks_test.go (both kept up to
+// date by a test in internal/gen), and exercised by gentest_test.go.
 package gentest
 
 //go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen
+//go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen -o doppel_foreign_mocks_test.go -i net/http.RoundTripper,io.Writer=IOWriter,github.com/lucian-augusto/doppel/internal/gentest/other.Source
 
 import (
 	"context"

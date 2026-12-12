@@ -8,8 +8,10 @@ import (
 )
 
 //go:generate go tool doppel gen
+//go:generate go tool doppel gen -o doppel_foreign_mocks_test.go -i net/http.RoundTripper
 
-// Transport wraps an interface from another package.
+// Transport wraps an interface from another package, the alternative to
+// generating a mock of it directly with -i, as the second go:generate does.
 //
 //doppel:mock
 type Transport interface{ http.RoundTripper }

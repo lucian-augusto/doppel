@@ -80,3 +80,23 @@ func TestDelayUnderClock(t *testing.T) {
 		}
 	})
 }
+
+// A mock of http.RoundTripper itself, generated with -i: injected into a
+// field of that type, which a wrapper interface's mock can't be.
+func TestForeignInterfaceMock(t *testing.T) {
+	type client struct{ RT http.RoundTripper }
+	c := mock.Inject[client](t)
+	rt := mock.Get[*MockRoundTripper](t, c.RT)
+	rt.When().RoundTripMatching(mock.Any[*http.Request]()).
+		Return(&http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil)
+
+	resp, err := (&http.Client{Transport: c.RT}).Get("http://example.invalid/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Errorf("status = %d, want 204", resp.StatusCode)
+	}
+	rt.Verify().RoundTripMatching(mock.That("GET", func(r *http.Request) bool { return r.Method == "GET" })).Once()
+}
