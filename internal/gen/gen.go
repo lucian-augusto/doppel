@@ -641,7 +641,7 @@ type builder struct {
 const declaredHere = "(declared in the package)"
 
 func generatePackage(p *packages.Package, targets []target, output string) (File, error) {
-	declared, err := declaredNames(p, output)
+	declared, registered, err := declaredNames(p, output)
 	if err != nil {
 		return File{}, err
 	}
@@ -686,6 +686,12 @@ func generatePackage(p *packages.Package, targets []target, output string) (File
 	}
 	if err := b.checkTypeParams(p, data.Mocks); err != nil {
 		return File{}, err
+	}
+	for _, m := range data.Registered {
+		if other, ok := registered[m.desc(p)]; ok {
+			return File{}, fmt.Errorf("%s: already mocked for injection by %s; registering %s for it too "+
+				"would make every test in the package panic: mock it in one file only", m.desc(p), other, m.Name)
+		}
 	}
 	// Parameter names are chosen last, once every import name is known.
 	for i := range data.Mocks {
@@ -1142,8 +1148,9 @@ const generatedMark = " (generated)"
 // (other than output), which share the generated file's scope, and in files
 // the current build leaves out but others include: neither is part of p's
 // type information.
-func declaredNames(p *packages.Package, output string) (map[string]string, error) {
+func declaredNames(p *packages.Package, output string) (map[string]string, map[string]string, error) {
 	names := map[string]string{}
+	regs := map[string]string{} // interface (path.Name) -> "MockX in file", from other generated files
 	for _, n := range p.Types.Scope().Names() {
 		pos := p.Fset.PositionFor(p.Types.Scope().Lookup(n).Pos(), false)
 		names[n] = "package " + p.Name
@@ -1153,12 +1160,12 @@ func declaredNames(p *packages.Package, output string) (map[string]string, error
 	}
 	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
 	if len(files) == 0 {
-		return names, nil
+		return names, regs, nil
 	}
 	dir := filepath.Dir(files[0])
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
+		return nil, nil, fmt.Errorf("list test files of %s: %w", p.PkgPath, err)
 	}
 	// The package's test files, and the files the current build leaves out,
 	// which other builds include.
@@ -1180,10 +1187,55 @@ func declaredNames(p *packages.Package, output string) (map[string]string, error
 		where := filepath.Base(name)
 		if ast.IsGenerated(f) {
 			where += generatedMark
+			addRegistrations(regs, f, p.PkgPath, filepath.Base(name))
 		}
 		addTopLevelNames(names, f, where)
 	}
-	return names, nil
+	return names, regs, nil
+}
+
+// addRegistrations records the mock.Register[I](NewMockX) calls in f, a
+// generated file, by I's path.Name: a test binary can register only one
+// mock per interface, so another file must not register I again.
+func addRegistrations(regs map[string]string, f *ast.File, pkgPath, file string) {
+	imports := map[string]string{} // name in f -> import path
+	for _, imp := range f.Imports {
+		ip, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := path.Base(ip) // generated files alias every import whose name differs
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		imports[name] = ip
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			return true
+		}
+		idx, ok := call.Fun.(*ast.IndexExpr)
+		if !ok {
+			return true
+		}
+		if sel, ok := idx.X.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Register" {
+			return true
+		}
+		var iface string
+		switch t := idx.Index.(type) {
+		case *ast.Ident:
+			iface = pkgPath + "." + t.Name
+		case *ast.SelectorExpr:
+			if x, ok := t.X.(*ast.Ident); ok && imports[x.Name] != "" {
+				iface = imports[x.Name] + "." + t.Sel.Name
+			}
+		}
+		if ctor, ok := call.Args[0].(*ast.Ident); ok && iface != "" {
+			regs[iface] = strings.TrimPrefix(ctor.Name, "New") + " in " + file
+		}
+		return true
+	})
 }
 
 // addTopLevelNames records the package-level names f declares, as declared

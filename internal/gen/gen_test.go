@@ -541,6 +541,30 @@ func TestForeignInterfacesRefusedTogether(t *testing.T) {
 	}
 }
 
+// A test binary registers one mock per interface: mocking an interface in a
+// second generated file, under another name, would panic in Register.
+func TestInterfaceRegisteredInAnotherFile(t *testing.T) {
+	const pkg = "github.com/lucian-augusto/doppel/internal/gen/testdata/registered"
+	tests := []struct {
+		iface, want string
+	}{
+		{"io.Writer=IOW", "io.Writer: already mocked for injection by MockWriter in old_mocks_test.go; " +
+			"registering MockIOW for it too would make every test in the package panic"},
+		{"Repo=OtherRepo", pkg + ".Repo: already mocked for injection by MockRepo in old_mocks_test.go"},
+	}
+	for _, tt := range tests {
+		_, err := Generate(Config{Dir: "testdata/registered", Interfaces: []string{tt.iface}})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("-i %s: err = %v, want it to contain %q", tt.iface, err, tt.want)
+		}
+	}
+	// Generating the same file again replaces it, so its registrations don't count.
+	if _, err := Generate(Config{Dir: "testdata/registered", Output: "old_mocks_test.go",
+		Interfaces: []string{"Repo", "io.Writer"}}); err != nil {
+		t.Errorf("regenerating old_mocks_test.go: %v", err)
+	}
+}
+
 // Foreign mocks are written into one package: with several, it's unclear
 // which.
 func TestForeignInterfacesNeedOnePackage(t *testing.T) {
