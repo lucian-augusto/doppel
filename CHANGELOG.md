@@ -13,7 +13,10 @@ versions may contain breaking changes; they will be listed here.
   build** ([#27]): those declared in a file limited to some operating systems,
   architectures or build tags, whose mocks compiled where they were generated but
   not elsewhere. An interface declared in complementary files, so that every build
-  has it, is still mocked.
+  has it, is still mocked, following the declaration of the platform you generate on.
+- **Files that import "C" count as limited to cgo builds**, for the package's own
+  interfaces too: an interface declared in one is refused, since its mock wouldn't
+  compile with `CGO_ENABLED=0`.
 
 ## [0.3.0] - 2026-12-12
 

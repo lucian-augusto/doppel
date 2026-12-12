@@ -79,10 +79,12 @@ type `http.RoundTripper` with them.
   methods use unexported types, those using types from an `internal` package
   yours can't import, and those declared in a program (`package main`).
 - An interface declared only for some operating systems, architectures or build tags
-  (in a file like `x_linux.go`, or behind a `//go:build` constraint) is refused too,
-  since its mock would only compile there. One declared in complementary files, such
-  as `x_linux.go` and `x_other.go` with `//go:build !linux`, exists in every build
-  and is mocked.
+  (in a file like `x_linux.go`, behind a `//go:build` constraint, or in a file that
+  imports "C") is refused too, since its mock would only compile there. One declared
+  in complementary files, such as `x_linux.go` and `x_other.go` with
+  `//go:build !linux`, exists in every build and is mocked. Its mock follows the
+  declaration of the platform you generate on, so it compiles everywhere only if
+  every file declares the same methods, as is usual.
 
 Embedding the interface in one of yours also works, and gives a mock named after your
 interface:
