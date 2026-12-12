@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -479,6 +480,19 @@ func TestForeignInterfaces(t *testing.T) {
 	}
 }
 
+// An interface of another package declared in files limited to some builds
+// is mocked when, in every build, one of them declares it.
+func TestForeignInterfacesInEveryBuild(t *testing.T) {
+	for _, iface := range []string{
+		foreignLib + ".Either", // in either.go or either_alt.go, by build tag
+		foreignLib + ".ByName", // in byname_linux.go or byname_other.go (//go:build !linux)
+	} {
+		if _, err := generateForeign(iface); err != nil {
+			t.Errorf("-i %s: %v", iface, err)
+		}
+	}
+}
+
 // With -i, interfaces marked with the directive are left out, as before:
 // naming only foreign interfaces doesn't bring the marked local ones in.
 func TestForeignInterfacesOnly(t *testing.T) {
@@ -518,6 +532,10 @@ func TestForeignInterfacesRefused(t *testing.T) {
 		{"the package itself", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/target.Writer"},
 			"is the package the mocks are written into: name the interface without its package path"},
 		{"missing package", []string{"example.invalid/nope.Iface"}, "example.invalid/nope"},
+		{"some operating systems", []string{foreignLib + ".PerOS"}, "lib.PerOS is declared in peros_" + runtime.GOOS +
+			".go, a file limited to some platforms by its name, so its mock would only compile on those"},
+		{"some builds", []string{foreignLib + ".Tagged"}, "lib.Tagged is declared in tagged.go, a file with " +
+			"build constraints that not every build meets, so its mock would only compile in some builds"},
 		{"program", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/tool.Runner"},
 			"is a program (package main), which can't be imported"},
 		{"relative path", []string{"./lib.Store"}, "name an interface of another package by its import path"},
