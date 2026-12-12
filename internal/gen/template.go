@@ -19,14 +19,14 @@ import (
 // init registers the mocks for mock.Inject, mock.Setup and mock.Construct.
 func init() {
 {{- range .Registered}}
-	{{$.Pkg.Mock}}.Register[{{.Iface}}](New{{.Name}})
+	{{$.Pkg.Mock}}.Register[{{.Ref}}](New{{.Name}})
 {{- end}}
 }
 {{end}}`))
 
 func init() {
 	template.Must(fileTemplate.New("mock").Parse(`{{$mock := .}}{{$pkg := .Pkg.Mock}}
-// {{.Name}} is a strict mock of {{.Iface}}. Stub calls with {{.WhenName}}(),
+// {{.Name}} is a strict mock of {{.Ref}}. Stub calls with {{.WhenName}}(),
 // check them afterwards with {{.VerifyName}}() and read them with {{.CallsName}}().
 type {{.Name}}{{.TParams}} struct {
 {{- range .Methods}}
@@ -50,7 +50,7 @@ type {{.RetsName}}{{$mock.TParams}} struct {
 // New{{.Name}} creates a {{.Name}} whose expectations are checked when t ends.
 func New{{.Name}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, opts ...{{$pkg}}.Option) *{{.Self}} {
 	t.Helper()
-	var _ {{.Iface}}{{.TArgs}} = (*{{.Self}})(nil)
+	var _ {{.Ref}}{{.TArgs}} = (*{{.Self}})(nil)
 	b := {{$pkg}}.NewBase(t, "{{.Name}}", opts...)
 	return &{{.Self}}{
 {{- range .Methods}}
@@ -66,14 +66,14 @@ func New{{.Name}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, opts ...{{$pkg}}.Option) *
 	}
 }
 
-// {{.SpyCtor}} creates a spy of {{.Iface}}: a {{.Name}} wrapping impl.
+// {{.SpyCtor}} creates a spy of {{.Ref}}: a {{.Name}} wrapping impl.
 // Calls that no stub answers, including calls matching a stub that is used
 // up, go to impl. All calls are recorded, so {{.VerifyName}}() and {{.CallsName}}()
 // see them. Stubs must still be used, unless the mock is Lenient.
 //
 // Only calls through the mock are seen: when impl calls its own methods,
 // those calls go to impl directly.
-func {{.SpyCtor}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, impl {{.Iface}}{{.TArgs}}, opts ...{{$pkg}}.Option) *{{.Self}} {
+func {{.SpyCtor}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, impl {{.Ref}}{{.TArgs}}, opts ...{{$pkg}}.Option) *{{.Self}} {
 	t.Helper()
 	m := New{{.Name}}{{.TArgs}}(t, opts...)
 {{- range .Methods}}
