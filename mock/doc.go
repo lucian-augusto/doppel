@@ -122,6 +122,36 @@
 // RecordAsPassed skips the copy, so the crash may go away, but the race
 // remains: matching with Eq, or formatting a failure, still reads the map.
 //
+// # Spies
+//
+// A spy is a mock that wraps a real implementation. For every mocked
+// interface, the generator writes a NewSpyX constructor next to NewMockX:
+//
+//	repo := NewSpyOrderRepo(t, memRepo)  // a *MockOrderRepo wrapping memRepo
+//	repo.When().Save(order).Return(errTimeout).Once()
+//
+// Calls a stub answers get the stub's answer. Every other call goes to the
+// real implementation, including calls matching a stub that is used up: in
+// the example, the first Save fails and the retry reaches memRepo. All calls,
+// stubbed or forwarded, are recorded, so Verify, InOrder and Calls work on
+// real traffic too:
+//
+//	cache.Get("k"); cache.Get("k")
+//	store.Verify().Get("k").Once() // the second Get came from the cache
+//
+// A call without a stub is never unexpected on a spy. Stubs must still be
+// used, as on any mock, unless they use AnyTimes or the spy is Lenient.
+// Captors and Do answers only see the calls their stub answers.
+//
+// A spy only sees calls made through it. Unlike in Mockito, when the real
+// implementation calls one of its own methods, the call goes to the real
+// implementation directly: Go has no way to route it through the spy. A stub
+// on Find doesn't change what the real Save sees if Save calls Find itself.
+//
+// Mock injection creates plain mocks. Pass a spy with Use:
+//
+//	svc := mock.Inject[Service](t, mock.Use(NewSpyOrderRepo(t, memRepo)))
+//
 // # Injection
 //
 // Generated mocks register themselves for their interface, so the package
@@ -138,7 +168,8 @@
 //
 // # Generated code
 //
-// Base, Method, Call, ArgMatcher, NewBase, NewMethod, ArgOf and Value are
+// Base, Method, Call, ArgMatcher, NewBase, NewMethod, ArgOf and Value (and
+// Method's WithContext and Forward) are
 // the engine behind generated mocks. Tests don't use them directly. Register
 // is called by generated code for every non-generic mock; call it yourself
 // only for an instantiation of a generic mock.
