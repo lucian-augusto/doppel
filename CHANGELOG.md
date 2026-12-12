@@ -7,6 +7,10 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+Requires Go 1.26 or newer.
+
 ### Added
 
 - **Spies.** For every mocked interface, the generator writes a `NewSpyX`
@@ -109,7 +113,8 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
-[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...v0.2.0
 [#8]: https://github.com/lucian-augusto/doppel/issues/8
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0
