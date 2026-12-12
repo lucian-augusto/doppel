@@ -229,6 +229,7 @@ has the full rules.
 What comes next is tracked in the [issues](https://github.com/lucian-augusto/doppel/issues).
 
 Requires Go 1.26 or newer. See [`examples/checkout`](examples/checkout) for a full example.
+Coming from gomock or testify? See [the comparison](docs/coming-from-gomock-and-testify.md).
 Changes between versions are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## License
