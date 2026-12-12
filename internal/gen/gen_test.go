@@ -493,6 +493,16 @@ func TestForeignInterfacesInEveryBuild(t *testing.T) {
 	}
 }
 
+// A declaring file that can't be read is a reason to refuse, not to mock
+// the interface unchecked.
+func TestNotInEveryBuildFailsClosed(t *testing.T) {
+	for _, path := range []string{"", "testdata/foreign/nope/missing.go"} {
+		if why := notInEveryBuild(path, "Iface", 26); !strings.Contains(why, "can't") {
+			t.Errorf("path %q: why = %q, want a refusal", path, why)
+		}
+	}
+}
+
 // With -i, interfaces marked with the directive are left out, as before:
 // naming only foreign interfaces doesn't bring the marked local ones in.
 func TestForeignInterfacesOnly(t *testing.T) {

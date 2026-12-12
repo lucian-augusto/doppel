@@ -415,15 +415,16 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // builds that leave it out, as encoding/json does for its Go experiments.
 // That is enough: whatever a type that exists in every build uses exists
 // in them too, or its package wouldn't compile. It returns where the type
-// is declared and why that's a problem, or "".
+// is declared and why that's a problem, or "". Files it can't read are a
+// problem: the type is refused rather than mocked unchecked.
 func notInEveryBuild(path, name string, goMinor int) string {
 	if path == "" {
-		return "" // no position to check: rare, and only from incomplete export data
+		return "a file doppel wasn't told, so it can't check which builds declare it"
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
 	if err != nil {
-		return ""
+		return fmt.Sprintf("%s, which doppel can't read to check which builds declare it: %v", path, err)
 	}
 	var why string
 	switch {
@@ -441,7 +442,8 @@ func notInEveryBuild(path, name string, goMinor int) string {
 	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return filepath.Base(path) + ", " + why
+		return fmt.Sprintf("%s, %s; doppel can't list its directory to look for other files declaring it: %v",
+			filepath.Base(path), why, err)
 	}
 	var builds []constraint.Expr // when each file declaring the type is built
 	for _, e := range entries {
