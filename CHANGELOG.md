@@ -24,7 +24,10 @@ versions may contain breaking changes; they will be listed here.
   interface, so injection fills fields of that type. `-i Name=Other` names a mock
   `MockOther`, to resolve a name clash. Interfaces that can't be implemented outside
   their package (unexported methods, unexported types or types from an unimportable
-  `internal` package in their methods) are refused with the reason.
+  `internal` package in their methods, or declared in a program) are refused with
+  the reason, and so is mocking an interface another generated file in the package
+  already registers. Other packages are read for the platform you generate on:
+  interfaces that exist only on some platforms aren't detected yet.
 
 ### Fixed
 

@@ -76,8 +76,13 @@ type `http.RoundTripper` with them.
   single package, not `./...`.
 - Some interfaces can't be implemented outside their package, and are refused with
   the reason: those with unexported methods (such as `testing.TB`), those whose
-  methods use unexported types, and those using types from an `internal` package
-  yours can't import.
+  methods use unexported types, those using types from an `internal` package
+  yours can't import, and those declared in a program (`package main`).
+- Other packages are read for the platform you generate on. An interface declared,
+  or using types declared, only for some operating systems or architectures (in a
+  file like `x_linux.go`, or behind a `//go:build` constraint) generates mocks that
+  don't compile on the others. That isn't detected yet: mock such interfaces only
+  where they exist on every platform you test on.
 
 Embedding the interface in one of yours also works, and gives a mock named after your
 interface:
