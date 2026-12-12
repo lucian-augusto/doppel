@@ -25,6 +25,11 @@ Merging into `main` requires its final `ci` check, which passes only if every ot
 passed. Changes that only touch Markdown files or `LICENSE` skip the lint and test jobs,
 and `ci` still reports a result for them.
 
+A separate `go-next` workflow runs weekly on the next Go release while it is a release
+candidate, so a change that breaks doppel shows up before the release. It isn't
+required for merging. Run it by hand from the Actions tab, optionally with a specific
+Go version.
+
 Dependabot opens weekly PRs to update the Go dependencies and the GitHub Actions.
 golangci-lint isn't covered: update its version in `.tool-versions` and
 `.github/workflows/ci.yml` together.
