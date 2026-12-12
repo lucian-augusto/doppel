@@ -91,12 +91,23 @@ jobs:
         with:
           version: v2.15.0 # keep in step with .tool-versions
 
+  # Known vulnerabilities in code doppel calls, in its dependencies or the
+  # standard library. Only reachable code is reported, not every advisory.
+  vulncheck:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: golang/govulncheck-action@v1
+        with:
+          go-version-input: stable
+
   # The check merges require. It passes when every other job passed or was
   # skipped, and fails if any failed or was cancelled, e.g. for lack of a
   # runner.
   ci:
     if: always()
-    needs: [changes, test, smoke, lint]
+    needs: [changes, test, smoke, lint, vulncheck]
     runs-on: ubuntu-latest
     steps:
       - env:

@@ -19,7 +19,7 @@ golangci-lint run        # lint
 go test -race ./...      # test
 ```
 
-CI runs the linters and the tests with `-race`: on Linux and Windows with the minimum and
+CI runs the linters, `govulncheck` and the tests with `-race`: on Linux and Windows with the minimum and
 latest Go versions, and on macOS with the latest only, since macOS runners are scarce.
 Merging into `main` requires its final `ci` check, which passes only if every other job
 passed. Changes that only touch Markdown files or `LICENSE` skip the lint and test jobs,
