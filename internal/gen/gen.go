@@ -422,7 +422,7 @@ func notInEveryBuild(path, name string, goMinor int) string {
 		return "a file doppel wasn't told, so it can't check which builds declare it"
 	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
+	f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments) // imports: for cgo
 	if err != nil {
 		return fmt.Sprintf("%s, which doppel can't read to check which builds declare it: %v", path, err)
 	}
@@ -605,9 +605,15 @@ func goMinor(p *packages.Package) int {
 	return n
 }
 
-// buildConstraints returns the //go:build and // +build lines of f.
+// buildConstraints returns the //go:build and // +build lines of f, and the
+// cgo tag if f imports "C". f must be parsed with its imports.
 func buildConstraints(f *ast.File) []constraint.Expr {
 	var exprs []constraint.Expr
+	for _, imp := range f.Imports {
+		if imp.Path.Value == `"C"` { // go build leaves cgo files out when cgo is disabled
+			exprs = append(exprs, &constraint.TagExpr{Tag: "cgo"})
+		}
+	}
 	for _, cg := range f.Comments {
 		if cg.Pos() > f.Package {
 			break

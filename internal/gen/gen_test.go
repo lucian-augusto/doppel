@@ -503,6 +503,26 @@ func TestNotInEveryBuildFailsClosed(t *testing.T) {
 	}
 }
 
+// go build leaves out a file importing "C" when cgo is disabled, as if it
+// had a cgo build constraint.
+func TestCgoFilesLimitBuilds(t *testing.T) {
+	if why := notInEveryBuild("testdata/cgofiles/iface.go", "CgoOnly", 26); !strings.Contains(why,
+		"iface.go, a file with build constraints that not every build meets") {
+		t.Errorf("CgoOnly: why = %q, want it refused", why)
+	}
+	if why := notInEveryBuild("testdata/cgofiles/both_cgo.go", "Both", 26); why != "" {
+		t.Errorf("Both, declared with and without cgo: why = %q, want it accepted", why)
+	}
+	// The same rule applies to the package's own interfaces.
+	f, err := parser.ParseFile(token.NewFileSet(), "testdata/cgofiles/iface.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !limitsBuilds(f, 26) {
+		t.Error("limitsBuilds = false for a file importing \"C\"")
+	}
+}
+
 // With -i, interfaces marked with the directive are left out, as before:
 // naming only foreign interfaces doesn't bring the marked local ones in.
 func TestForeignInterfacesOnly(t *testing.T) {
