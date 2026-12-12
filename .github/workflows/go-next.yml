@@ -29,7 +29,7 @@ jobs:
         env:
           REQUESTED: ${{ inputs.go-version }}
         run: |
-          version=$REQUESTED
+          version=${REQUESTED:-go1.27rc3} # throwaway: force an RC
           if [ -z "$version" ]; then
             version=$(curl -fsS 'https://go.dev/dl/?mode=json&include=all' | .github/ci/go-next-version.sh)
           fi
