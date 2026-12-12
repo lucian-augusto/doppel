@@ -18,6 +18,20 @@ versions may contain breaking changes; they will be listed here.
   through it, not the real implementation's calls to its own methods. Regenerate
   your mocks to get the constructors. A type parameter named `impl` and a declared
   `NewSpyX` now clash with the generated code and are reported.
+- **Mocks of other packages' interfaces.** `doppel gen -i net/http.RoundTripper`
+  names an interface of another package by its import path, and writes its mock and
+  spy constructor into the package being generated, registered for the original
+  interface, so injection fills fields of that type. `-i Name=Other` names a mock
+  `MockOther`, to resolve a name clash. Interfaces that can't be implemented outside
+  their package (unexported methods, unexported types or types from an unimportable
+  `internal` package in their methods) are refused with the reason.
+
+### Fixed
+
+- **The generator reports every interface it can't mock**, not only the first, and
+  refuses an interface whose methods use unexported types or types from an
+  unimportable `internal` package of another package, including through an embedded
+  interface, instead of writing code that doesn't compile.
 
 ## [0.2.0] - 2026-12-11
 

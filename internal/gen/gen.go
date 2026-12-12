@@ -45,8 +45,11 @@ type Config struct {
 	Dir string
 	// Patterns are package patterns, as for go build (default ".").
 	Patterns []string
-	// Interfaces names the interfaces to mock. If empty, every interface
-	// whose doc comment contains the //doppel:mock directive is mocked.
+	// Interfaces names the interfaces to mock: Name for one declared in
+	// the package, path/to/pkg.Name for one of another package (written into
+	// the single package Patterns match), each optionally followed by =Other
+	// to name its mock MockOther. If empty, every interface whose doc comment
+	// contains the //doppel:mock directive is mocked.
 	Interfaces []string
 	// Output is the file name written in each package's directory.
 	Output string
