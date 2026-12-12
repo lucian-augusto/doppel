@@ -518,6 +518,8 @@ func TestForeignInterfacesRefused(t *testing.T) {
 		{"the package itself", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/target.Writer"},
 			"is the package the mocks are written into: name the interface without its package path"},
 		{"missing package", []string{"example.invalid/nope.Iface"}, "example.invalid/nope"},
+		{"program", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/tool.Runner"},
+			"is a program (package main), which can't be imported"},
 		{"relative path", []string{"./lib.Store"}, "name an interface of another package by its import path"},
 		{"bad mock name", []string{"io.Writer=1st"}, `"1st" is not a valid name for the mock`},
 		{"twice", []string{"io.Writer", "io.Writer=W"}, "-i names io.Writer more than once"},

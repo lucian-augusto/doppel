@@ -263,6 +263,9 @@ func loadForeign(dir, into string, specs []ifaceSpec) ([]target, error) {
 		switch {
 		case p == nil || p.Types == nil:
 			errs = append(errs, fmt.Errorf("-i %s: package %s not found", sp.Arg, sp.Path))
+		case p.Name == "main":
+			errs = append(errs, fmt.Errorf("-i %s: %s is a program (package main), which can't be imported: "+
+				"move the interface to a package the program imports", sp.Arg, sp.Path))
 		case sp.Path == into:
 			errs = append(errs, fmt.Errorf("-i %s: %s is the package the mocks are written into: "+
 				"name the interface without its package path", sp.Arg, sp.Path))
