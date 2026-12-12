@@ -1,0 +1,58 @@
+name: go-next
+
+# Tests doppel on the next Go release while it is a release candidate, so a
+# change that breaks it (most likely the generator, which reads packages
+# compiled by the new Go) shows up before the release. Outside an RC window
+# there is nothing to test, and the run passes.
+#
+# Not part of the required "ci" check: an RC problem never blocks a merge.
+# GitHub emails the maintainer when a scheduled run fails.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays
+  workflow_dispatch:
+    inputs:
+      go-version:
+        description: Go version to test instead of the newest RC, e.g. go1.27rc3
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/go-next.yml
+      - .github/ci/go-next-version.sh
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          REQUESTED: ${{ inputs.go-version }}
+        run: |
+          version=$REQUESTED
+          if [ -z "$version" ]; then
+            version=$(curl -fsS 'https://go.dev/dl/?mode=json&include=all' | .github/ci/go-next-version.sh)
+          fi
+          if [ -z "$version" ]; then
+            echo "No Go release candidate is out now: nothing to test." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Testing with $version." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "go=$version" >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.go != ''
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ steps.version.outputs.go }}
+      - if: steps.version.outputs.go != ''
+        run: |
+          go version
+          go vet ./...
+          go test -race ./...
+      - if: steps.version.outputs.go != ''
+        name: smoke
+        working-directory: testdata/smoke
+        run: |
+          go mod tidy
+          go generate ./...
+          go vet ./...
+          go test -race ./...
