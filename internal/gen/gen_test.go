@@ -355,6 +355,7 @@ func TestGeneratedNameCollisions(t *testing.T) {
 		{"suffix", "interfaces Store and StoreWhen both generate MockStoreWhen"},
 		{"case", "interfaces repo and Repo both generate MockRepo"},
 		{"declared", "Store: its mock's name MockStore is already declared in a.go; rename it or the interface"},
+		{"spy", "Store: its mock's name NewSpyStore is already declared in a.go; rename it or the interface"},
 		{"handwritten", "Store: its mock's name MockStore is already declared in mock_test.go; rename it or"},
 		{"regenerated", "MockStore is already declared in old_mocks_test.go, a generated file: delete it"},
 	}
@@ -410,6 +411,7 @@ func TestOutputLeftOutOfTheBuildIsReplaced(t *testing.T) {
 func TestTypeParameterNamedLikeGeneratedCode(t *testing.T) {
 	tests := []struct{ dir, want string }{
 		{"local", "local.Box: type parameter t has the same name as a variable in the generated code; rename it"},
+		{"impl", "impl.Box: type parameter impl has the same name as a variable in the generated code; rename it"},
 		{"result", "result.Box: type parameter r0 has the same name as a variable in the generated code; rename it"},
 		{"builtin", "builtin.Box: type parameter int has the same name as a built-in in the generated code; rename it"},
 		{

@@ -39,6 +39,23 @@ func NewMockLogger(t testing.TB, opts ...mock.Option) *MockLogger {
 	}
 }
 
+// NewSpyLogger creates a spy of Logger: a MockLogger wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyLogger(t testing.TB, impl Logger, opts ...mock.Option) *MockLogger {
+	t.Helper()
+	m := NewMockLogger(t, opts...)
+	m.log.Forward(func(a MockLoggerLogArgs) mockLoggerLogRets {
+		impl.Log(a.Level, a.Msg, a.Args...)
+		return mockLoggerLogRets{}
+	})
+	return m
+}
+
 func (m *MockLogger) Log(level int, msg string, args ...any) {
 	m.log.T().Helper()
 	if len(args) == 0 {
@@ -185,6 +202,31 @@ func NewMockStore[K comparable, V any](t testing.TB, opts ...mock.Option) *MockS
 		put: mock.NewMethod[MockStorePutArgs[K, V], mockStorePutRets[K, V]](b, "Put", []string{"key", "value"},
 			func(a MockStorePutArgs[K, V]) []any { return []any{a.Key, a.Value} }),
 	}
+}
+
+// NewSpyStore creates a spy of Store: a MockStore wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyStore[K comparable, V any](t testing.TB, impl Store[K, V], opts ...mock.Option) *MockStore[K, V] {
+	t.Helper()
+	m := NewMockStore[K, V](t, opts...)
+	m.get.Forward(func(a MockStoreGetArgs[K, V]) mockStoreGetRets[K, V] {
+		r0, r1 := impl.Get(a.Key)
+		return mockStoreGetRets[K, V]{r0, r1}
+	})
+	m.keys.Forward(func(_ MockStoreKeysArgs[K, V]) mockStoreKeysRets[K, V] {
+		r0 := impl.Keys()
+		return mockStoreKeysRets[K, V]{r0}
+	})
+	m.put.Forward(func(a MockStorePutArgs[K, V]) mockStorePutRets[K, V] {
+		r0 := impl.Put(a.Key, a.Value)
+		return mockStorePutRets[K, V]{r0}
+	})
+	return m
 }
 
 func (m *MockStore[K, V]) Get(key K) (V, bool) {
@@ -467,6 +509,27 @@ func NewMockStream(t testing.TB, opts ...mock.Option) *MockStream {
 	}
 }
 
+// NewSpyStream creates a spy of Stream: a MockStream wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyStream(t testing.TB, impl Stream, opts ...mock.Option) *MockStream {
+	t.Helper()
+	m := NewMockStream(t, opts...)
+	m.close.Forward(func(_ MockStreamCloseArgs) mockStreamCloseRets {
+		r0 := impl.Close()
+		return mockStreamCloseRets{r0}
+	})
+	m.read.Forward(func(a MockStreamReadArgs) mockStreamReadRets {
+		r0, r1 := impl.Read(a.Ctx, a.P)
+		return mockStreamReadRets{r0, r1}
+	})
+	return m
+}
+
 func (m *MockStream) Close() error {
 	m.close.T().Helper()
 	r := m.close.Invoke(MockStreamCloseArgs{})
@@ -695,6 +758,35 @@ func NewMockWeird(t testing.TB, opts ...mock.Option) *MockWeird {
 			WithContext(func(a MockWeirdPingArgs) context.Context { return a.Context },
 				func(err error) mockWeirdPingRets { return mockWeirdPingRets{R0: err} }),
 	}
+}
+
+// NewSpyWeird creates a spy of Weird: a MockWeird wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyWeird(t testing.TB, impl Weird, opts ...mock.Option) *MockWeird {
+	t.Helper()
+	m := NewMockWeird(t, opts...)
+	m.apply.Forward(func(a MockWeirdApplyArgs) mockWeirdApplyRets {
+		impl.Apply(a.M, a.R, a.Fn, a.Mock)
+		return mockWeirdApplyRets{}
+	})
+	m.blank.Forward(func(a MockWeirdBlankArgs) mockWeirdBlankRets {
+		r0 := impl.Blank(a.P0, a.P1)
+		return mockWeirdBlankRets{r0}
+	})
+	m.do.Forward(func(a MockWeirdDoArgs) mockWeirdDoRets {
+		r0 := impl.Do(a.P0, a.P1)
+		return mockWeirdDoRets{r0}
+	})
+	m.ping.Forward(func(a MockWeirdPingArgs) mockWeirdPingRets {
+		r0 := impl.Ping(a.Context)
+		return mockWeirdPingRets{r0}
+	})
+	return m
 }
 
 func (m *MockWeird) Apply(p0 map[string]int, p1 io.Reader, p2 func() error, p3 mock_.Thing) {
@@ -1053,6 +1145,27 @@ func NewMockScheduler(t testing.TB, opts ...mock.Option) *MockScheduler {
 	}
 }
 
+// NewSpyScheduler creates a spy of Scheduler: a MockScheduler wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and DoppelCalls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyScheduler(t testing.TB, impl Scheduler, opts ...mock.Option) *MockScheduler {
+	t.Helper()
+	m := NewMockScheduler(t, opts...)
+	m.calls.Forward(func(_ MockSchedulerCallsArgs) mockSchedulerCallsRets {
+		r0 := impl.Calls()
+		return mockSchedulerCallsRets{r0}
+	})
+	m.when.Forward(func(a MockSchedulerWhenArgs) mockSchedulerWhenRets {
+		r0 := impl.When(a.At)
+		return mockSchedulerWhenRets{r0}
+	})
+	return m
+}
+
 func (m *MockScheduler) Calls() int {
 	m.calls.T().Helper()
 	r := m.calls.Invoke(MockSchedulerCallsArgs{})
@@ -1244,6 +1357,23 @@ func NewMockCollide(t testing.TB, opts ...mock.Option) *MockCollide {
 	}
 }
 
+// NewSpyCollide creates a spy of Collide: a MockCollide wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyCollide(t testing.TB, impl Collide, opts ...mock.Option) *MockCollide {
+	t.Helper()
+	m := NewMockCollide(t, opts...)
+	m.mix.Forward(func(a MockCollideMixArgs) mockCollideMixRets {
+		r0 := impl.Mix(a.A, a.A_, a.A__, a.A_2)
+		return mockCollideMixRets{r0}
+	})
+	return m
+}
+
 func (m *MockCollide) Mix(p0 string, A int, a_ bool, A_ float64) string {
 	m.mix.T().Helper()
 	r := m.mix.Invoke(MockCollideMixArgs{A: p0, A_: A, A__: a_, A_2: A_})
@@ -1377,6 +1507,27 @@ func NewMockBuiltins(t testing.TB, opts ...mock.Option) *MockBuiltins {
 		wrap: mock.NewMethod[MockBuiltinsWrapArgs, mockBuiltinsWrapRets](b, "Wrap", []string{"error", "any"},
 			func(a MockBuiltinsWrapArgs) []any { return []any{a.Error, a.Any} }),
 	}
+}
+
+// NewSpyBuiltins creates a spy of Builtins: a MockBuiltins wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyBuiltins(t testing.TB, impl Builtins, opts ...mock.Option) *MockBuiltins {
+	t.Helper()
+	m := NewMockBuiltins(t, opts...)
+	m.log.Forward(func(a MockBuiltinsLogArgs) mockBuiltinsLogRets {
+		impl.Log(a.Len, a.Nil, a.Args...)
+		return mockBuiltinsLogRets{}
+	})
+	m.wrap.Forward(func(a MockBuiltinsWrapArgs) mockBuiltinsWrapRets {
+		r0 := impl.Wrap(a.Error, a.Any)
+		return mockBuiltinsWrapRets{r0}
+	})
+	return m
 }
 
 func (m *MockBuiltins) Log(p0 int, p1 string, args ...any) {
@@ -1579,6 +1730,23 @@ func NewMockBox[K any](t testing.TB, opts ...mock.Option) *MockBox[K] {
 	}
 }
 
+// NewSpyBox creates a spy of Box: a MockBox wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyBox[K any](t testing.TB, impl Box[K], opts ...mock.Option) *MockBox[K] {
+	t.Helper()
+	m := NewMockBox[K](t, opts...)
+	m.get.Forward(func(a MockBoxGetArgs[K]) mockBoxGetRets[K] {
+		r0 := impl.Get(a.K)
+		return mockBoxGetRets[K]{r0}
+	})
+	return m
+}
+
 func (m *MockBox[K]) Get(p0 string) K {
 	m.get.T().Helper()
 	r := m.get.Invoke(MockBoxGetArgs[K]{K: p0})
@@ -1708,6 +1876,27 @@ func NewMockClock(t testing.TB, opts ...mock.Option) *MockClock {
 		now_: mock.NewMethod[MockClockNowArgs, mockClockNowRets](b, "now", []string{},
 			func(_ MockClockNowArgs) []any { return nil }),
 	}
+}
+
+// NewSpyClock creates a spy of clock: a MockClock wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyClock(t testing.TB, impl clock, opts ...mock.Option) *MockClock {
+	t.Helper()
+	m := NewMockClock(t, opts...)
+	m.type_.Forward(func(_ MockClockTypeArgs) mockClockTypeRets {
+		r0 := impl.Type()
+		return mockClockTypeRets{r0}
+	})
+	m.now_.Forward(func(_ MockClockNowArgs) mockClockNowRets {
+		r0 := impl.now()
+		return mockClockNowRets{r0}
+	})
+	return m
 }
 
 func (m *MockClock) Type() string {

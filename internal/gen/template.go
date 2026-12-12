@@ -65,6 +65,30 @@ func New{{.Name}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, opts ...{{$pkg}}.Option) *
 {{- end}}
 	}
 }
+
+// {{.SpyCtor}} creates a spy of {{.Iface}}: a {{.Name}} wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so {{.VerifyName}}() and {{.CallsName}}()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func {{.SpyCtor}}{{.TParams}}(t {{$.Pkg.Testing}}.TB, impl {{.Iface}}{{.TArgs}}, opts ...{{$pkg}}.Option) *{{.Self}} {
+	t.Helper()
+	m := New{{.Name}}{{.TArgs}}(t, opts...)
+{{- range .Methods}}
+	m.{{.Field}}.Forward(func({{if .Params}}a{{else}}_{{end}} {{.Args}}) {{.Rets}} {
+{{- if .Results}}
+		{{retVars .Results}} := impl.{{.Name}}({{argsCall .Params .Variadic}})
+		return {{.Rets}}{ {{- retVars .Results -}} }
+{{- else}}
+		impl.{{.Name}}({{argsCall .Params .Variadic}})
+		return {{.Rets}}{}
+{{- end}}
+	})
+{{- end}}
+	return m
+}
 {{range .Methods}}
 func (m *{{$mock.Self}}) {{.Name}}({{sig .Params}}) {{results .Results}} {
 	m.{{.Field}}.T().Helper()

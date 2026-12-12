@@ -38,6 +38,23 @@ func NewMockFetcher(t doppeltesting.TB, opts ...doppelmock.Option) *MockFetcher 
 	}
 }
 
+// NewSpyFetcher creates a spy of Fetcher: a MockFetcher wrapping impl.
+// Calls that no stub answers, including calls matching a stub that is used
+// up, go to impl. All calls are recorded, so Verify() and Calls()
+// see them. Stubs must still be used, unless the mock is Lenient.
+//
+// Only calls through the mock are seen: when impl calls its own methods,
+// those calls go to impl directly.
+func NewSpyFetcher(t doppeltesting.TB, impl Fetcher, opts ...doppelmock.Option) *MockFetcher {
+	t.Helper()
+	m := NewMockFetcher(t, opts...)
+	m.fetch.Forward(func(a MockFetcherFetchArgs) mockFetcherFetchRets {
+		r0, r1 := impl.Fetch(a.Req, a.Timeout)
+		return mockFetcherFetchRets{r0, r1}
+	})
+	return m
+}
+
 func (m *MockFetcher) Fetch(req *http_.Request, timeout doppeltime.Duration) (string, error) {
 	m.fetch.T().Helper()
 	r := m.fetch.Invoke(MockFetcherFetchArgs{Req: req, Timeout: timeout})
