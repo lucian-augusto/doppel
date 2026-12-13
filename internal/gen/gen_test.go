@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -479,6 +480,49 @@ func TestForeignInterfaces(t *testing.T) {
 	}
 }
 
+// An interface of another package declared in files limited to some builds
+// is mocked when, in every build, one of them declares it.
+func TestForeignInterfacesInEveryBuild(t *testing.T) {
+	for _, iface := range []string{
+		foreignLib + ".Either", // in either.go or either_alt.go, by build tag
+		foreignLib + ".ByName", // in byname_linux.go or byname_other.go (//go:build !linux)
+	} {
+		if _, err := generateForeign(iface); err != nil {
+			t.Errorf("-i %s: %v", iface, err)
+		}
+	}
+}
+
+// A declaring file that can't be read is a reason to refuse, not to mock
+// the interface unchecked.
+func TestNotInEveryBuildFailsClosed(t *testing.T) {
+	for _, path := range []string{"", "testdata/foreign/nope/missing.go"} {
+		if why := notInEveryBuild(path, "Iface", 26); !strings.Contains(why, "can't") {
+			t.Errorf("path %q: why = %q, want a refusal", path, why)
+		}
+	}
+}
+
+// go build leaves out a file importing "C" when cgo is disabled, as if it
+// had a cgo build constraint.
+func TestCgoFilesLimitBuilds(t *testing.T) {
+	if why := notInEveryBuild("testdata/cgofiles/iface.go", "CgoOnly", 26); !strings.Contains(why,
+		"iface.go, a file with build constraints that not every build meets") {
+		t.Errorf("CgoOnly: why = %q, want it refused", why)
+	}
+	if why := notInEveryBuild("testdata/cgofiles/both_cgo.go", "Both", 26); why != "" {
+		t.Errorf("Both, declared with and without cgo: why = %q, want it accepted", why)
+	}
+	// The same rule applies to the package's own interfaces.
+	f, err := parser.ParseFile(token.NewFileSet(), "testdata/cgofiles/iface.go", nil, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !limitsBuilds(f, 26) {
+		t.Error("limitsBuilds = false for a file importing \"C\"")
+	}
+}
+
 // With -i, interfaces marked with the directive are left out, as before:
 // naming only foreign interfaces doesn't bring the marked local ones in.
 func TestForeignInterfacesOnly(t *testing.T) {
@@ -518,6 +562,12 @@ func TestForeignInterfacesRefused(t *testing.T) {
 		{"the package itself", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/target.Writer"},
 			"is the package the mocks are written into: name the interface without its package path"},
 		{"missing package", []string{"example.invalid/nope.Iface"}, "example.invalid/nope"},
+		{"some operating systems", []string{foreignLib + ".PerOS"}, "lib.PerOS is declared in peros_" + runtime.GOOS +
+			".go, a file limited to some platforms by its name, so its mock would only compile on those"},
+		{"files go build skips don't count", []string{foreignLib + ".Leftover"}, "lib.Leftover is declared in " +
+			"leftover_" + runtime.GOOS + ".go, a file limited to some platforms by its name"},
+		{"some builds", []string{foreignLib + ".Tagged"}, "lib.Tagged is declared in tagged.go, a file with " +
+			"build constraints that not every build meets, so its mock would only compile in some builds"},
 		{"program", []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/tool.Runner"},
 			"is a program (package main), which can't be imported"},
 		{"relative path", []string{"./lib.Store"}, "name an interface of another package by its import path"},

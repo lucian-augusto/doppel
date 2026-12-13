@@ -114,7 +114,7 @@ func Generate(cfg Config) ([]File, error) {
 				"to write their mocks into, but %s matches %d",
 				foreign[0].Arg, strings.Join(cfg.Patterns, " "), len(pkgs))
 		}
-		foreignTargets, err = loadForeign(cfg.Dir, pkgs[0].PkgPath, foreign)
+		foreignTargets, err = loadForeign(cfg.Dir, pkgs[0], foreign)
 		if err != nil {
 			return nil, err
 		}
@@ -231,8 +231,9 @@ type target struct {
 }
 
 // loadForeign loads the packages of the interfaces named with a path and
-// checks they can be used from the package at into.
-func loadForeign(dir, into string, specs []ifaceSpec) ([]target, error) {
+// checks they can be used from the package intoPkg.
+func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]target, error) {
+	into := intoPkg.PkgPath
 	var paths []string
 	for _, sp := range specs {
 		if !slices.Contains(paths, sp.Path) {
@@ -276,6 +277,13 @@ func loadForeign(dir, into string, specs []ifaceSpec) ([]target, error) {
 			errs = append(errs, fmt.Errorf("-i %s: %s imports %s, so its mocks there would make an import cycle",
 				sp.Arg, sp.Path, into))
 		default:
+			if obj, ok := p.Types.Scope().Lookup(sp.Name).(*types.TypeName); ok {
+				if why := notInEveryBuild(p.Fset.PositionFor(obj.Pos(), false).Filename, obj.Name(),
+					goMinor(intoPkg)); why != "" {
+					errs = append(errs, fmt.Errorf("-i %s: %s.%s is declared in %s", sp.Arg, sp.Path, sp.Name, why))
+					continue
+				}
+			} // a missing or unexported interface is reported with the others' problems
 			targets = append(targets, target{pkg: p.Types, name: sp.Name, alias: sp.Alias})
 		}
 	}
@@ -401,6 +409,104 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 	return decls, nil
 }
 
+// notInEveryBuild checks that a type of another package, declared in the
+// file at path, exists in every build: that its file isn't limited to some
+// platforms or tags or, if it is, that other files declare it in the
+// builds that leave it out, as encoding/json does for its Go experiments.
+// That is enough: whatever a type that exists in every build uses exists
+// in them too, or its package wouldn't compile. It returns where the type
+// is declared and why that's a problem, or "". Files it can't read are a
+// problem: the type is refused rather than mocked unchecked.
+func notInEveryBuild(path, name string, goMinor int) string {
+	if path == "" {
+		return "a file doppel wasn't told, so it can't check which builds declare it"
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments) // imports: for cgo
+	if err != nil {
+		return fmt.Sprintf("%s, which doppel can't read to check which builds declare it: %v", path, err)
+	}
+	var why string
+	switch {
+	case limitsBuilds(f, goMinor):
+		why = "a file with build constraints that not every build meets, " +
+			"so its mock would only compile in some builds"
+	case platformNamed(path):
+		why = "a file limited to some platforms by its name, so its mock would only compile on those"
+	default:
+		return ""
+	}
+	// Some other file may declare it when this one is left out: the type
+	// exists in every build if, for every combination of tags, some file
+	// declaring it is built.
+	dir := filepath.Dir(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Sprintf("%s, %s; doppel can't list its directory to look for other files declaring it: %v",
+			filepath.Base(path), why, err)
+	}
+	var builds []constraint.Expr // when each file declaring the type is built
+	for _, e := range entries {
+		file := filepath.Join(dir, e.Name())
+		if e.IsDir() || filepath.Ext(file) != ".go" || strings.HasSuffix(file, "_test.go") ||
+			strings.HasPrefix(e.Name(), "_") || strings.HasPrefix(e.Name(), ".") { // go build skips these
+			continue
+		}
+		g, err := parser.ParseFile(fset, file, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil || g.Name.Name != f.Name.Name || needsIgnoreTag(g) || !declaresType(g, name) {
+			continue
+		}
+		built := platformTags(file)
+		for _, c := range buildConstraints(g) {
+			built = &constraint.AndExpr{X: built, Y: c}
+		}
+		builds = append(builds, built)
+	}
+	if len(builds) > 1 {
+		either := builds[0]
+		for _, b := range builds[1:] {
+			either = &constraint.OrExpr{X: either, Y: b}
+		}
+		if _, all, ok := tryTags([]constraint.Expr{either}, goVersionHolds(goMinor)); ok && all {
+			return ""
+		}
+	}
+	return filepath.Base(path) + ", " + why
+}
+
+// declaresType reports whether f declares a type named name at top level.
+func declaresType(f *ast.File, name string) bool {
+	for _, d := range f.Decls {
+		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
+			for _, spec := range gd.Specs {
+				if spec.(*ast.TypeSpec).Name.Name == name {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// platformTags returns the build tags the name of the Go file at path
+// implies: linux for x_linux.go, linux && amd64 for x_linux_amd64.go, true
+// for x.go. A known OS or architecture is told apart from any other word
+// by asking go/build whether the name keeps the file out of a build for no
+// platform at all.
+func platformTags(path string) constraint.Expr {
+	parts := strings.Split(strings.TrimSuffix(filepath.Base(path), ".go"), "_")
+	var tags constraint.Expr = &constraint.TagExpr{Tag: "doppel.true"} // fixed true by tryTags
+	if len(parts) < 2 {
+		return tags
+	}
+	for _, part := range parts[max(1, len(parts)-2):] {
+		if platformNamed(filepath.Join(filepath.Dir(path), "x_"+part+".go")) {
+			tags = &constraint.AndExpr{X: tags, Y: &constraint.TagExpr{Tag: part}}
+		}
+	}
+	return tags
+}
+
 // platformNamed reports whether go/build limits the file at path to some
 // platforms by its name alone, as with repo_linux.go or
 // conn_windows_amd64_test.go.
@@ -423,31 +529,40 @@ func platformNamed(path string) bool {
 // version tags up to the module's go version (go1.22 when the module needs
 // Go 1.26) hold in every build.
 func limitsBuilds(f *ast.File, goMinor int) bool {
-	_, all, ok := tryTags(f, func(tag string) (value, fixed bool) {
+	_, all, ok := tryTags(buildConstraints(f), goVersionHolds(goMinor))
+	return !ok || !all
+}
+
+// goVersionHolds fixes, for tryTags, the Go version tags every build of a
+// module with that go version meets, and the tag platformTags uses for
+// "always".
+func goVersionHolds(goMinor int) func(tag string) (value, fixed bool) {
+	return func(tag string) (value, fixed bool) {
+		if tag == "doppel.true" {
+			return true, true
+		}
 		minor, isRelease := strings.CutPrefix(tag, "go1.")
 		n, err := strconv.Atoi(minor)
 		if isRelease && err == nil && n <= goMinor {
 			return true, true
 		}
 		return false, false
-	})
-	return !ok || !all
+	}
 }
 
 // needsIgnoreTag reports whether f is only built with the "ignore" tag,
 // the convention for files that are never part of a build: whether no
 // combination of its other tags satisfies its constraints.
 func needsIgnoreTag(f *ast.File) bool {
-	some, _, ok := tryTags(f, func(tag string) (value, fixed bool) { return false, tag == "ignore" })
+	some, _, ok := tryTags(buildConstraints(f), func(tag string) (value, fixed bool) { return false, tag == "ignore" })
 	return ok && !some
 }
 
-// tryTags evaluates the build constraints of f with every combination of
-// their tags, except that fixed can hold some tags at a value. It reports
-// whether some combination builds f and whether all do. ok is false when
-// there are too many tags to try every combination.
-func tryTags(f *ast.File, fixed func(tag string) (value, fixed bool)) (some, all, ok bool) {
-	exprs := buildConstraints(f)
+// tryTags evaluates build constraints, all of which must hold, with every
+// combination of their tags, except that fixed can hold some tags at a
+// value. It reports whether some combination meets them and whether all
+// do. ok is false when there are too many tags to try every combination.
+func tryTags(exprs []constraint.Expr, fixed func(tag string) (value, fixed bool)) (some, all, ok bool) {
 	var free []string
 	for _, expr := range exprs {
 		expr.Eval(func(tag string) bool { // visits every tag: Eval doesn't short-circuit
@@ -491,9 +606,15 @@ func goMinor(p *packages.Package) int {
 	return n
 }
 
-// buildConstraints returns the //go:build and // +build lines of f.
+// buildConstraints returns the //go:build and // +build lines of f, and the
+// cgo tag if f imports "C". f must be parsed with its imports.
 func buildConstraints(f *ast.File) []constraint.Expr {
 	var exprs []constraint.Expr
+	for _, imp := range f.Imports {
+		if imp.Path.Value == `"C"` { // go build leaves cgo files out when cgo is disabled
+			exprs = append(exprs, &constraint.TagExpr{Tag: "cgo"})
+		}
+	}
 	for _, cg := range f.Comments {
 		if cg.Pos() > f.Package {
 			break
