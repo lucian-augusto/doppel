@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -521,6 +522,43 @@ func TestCgoFilesLimitBuilds(t *testing.T) {
 	if !limitsBuilds(f, 26) {
 		t.Error("limitsBuilds = false for a file importing \"C\"")
 	}
+}
+
+// needCgo skips a test that loads a cgo package when cgo is disabled or the
+// C compiler isn't installed, as on some Windows machines.
+func needCgo(t *testing.T) {
+	t.Helper()
+	out, err := exec.Command("go", "env", "CGO_ENABLED", "CC").Output()
+	if err != nil {
+		t.Skipf("go env: %v", err)
+	}
+	env := strings.Fields(string(out))
+	if len(env) < 2 || env[0] != "1" {
+		t.Skip("cgo is disabled")
+	}
+	if _, err := exec.LookPath(env[1]); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+}
+
+// For a cgo package, go/packages type-checks copies the go tool rewrites
+// without import "C": the original files must be checked instead, so an
+// interface of another package declared in a cgo file is refused.
+func TestCgoFilesThroughPackages(t *testing.T) {
+	needCgo(t)
+	const cgofiles = "github.com/lucian-augusto/doppel/internal/gen/testdata/cgofiles"
+	t.Run("foreign", func(t *testing.T) {
+		_, err := generateForeign(cgofiles + ".CgoOnly")
+		if want := "cgofiles.CgoOnly is declared in iface.go, a file with build constraints that not every " +
+			"build meets"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+	})
+	t.Run("foreign, declared with and without cgo", func(t *testing.T) {
+		if _, err := generateForeign(cgofiles + ".Both"); err != nil {
+			t.Errorf("err = %v, want Both mocked", err)
+		}
+	})
 }
 
 // With -i, interfaces marked with the directive are left out, as before:

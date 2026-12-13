@@ -241,7 +241,7 @@ func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]ta
 		}
 	}
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
 		Dir:  dir,
 	}, paths...)
 	if err != nil {
@@ -278,8 +278,7 @@ func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]ta
 				sp.Arg, sp.Path, into))
 		default:
 			if obj, ok := p.Types.Scope().Lookup(sp.Name).(*types.TypeName); ok {
-				if why := notInEveryBuild(p.Fset.PositionFor(obj.Pos(), false).Filename, obj.Name(),
-					goMinor(intoPkg)); why != "" {
+				if why := notInEveryBuild(sourceFile(p, obj.Pos()), obj.Name(), goMinor(intoPkg)); why != "" {
 					errs = append(errs, fmt.Errorf("-i %s: %s.%s is declared in %s", sp.Arg, sp.Path, sp.Name, why))
 					continue
 				}
@@ -409,6 +408,27 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 	return decls, nil
 }
 
+// sourceFile returns the source file of p that declares what is at pos, or
+// "" if it can't tell. That's the file go/packages parsed, except for a
+// cgo file: the go tool rewrites it without import "C" before type-checking,
+// and only the //line comments of the copy name the original. A //line
+// comment in an ordinary file, like goyacc's pointing at a .y file, renames
+// positions, not the file, so the file's own name comes first.
+func sourceFile(p *packages.Package, pos token.Pos) string {
+	for _, adjusted := range []bool{false, true} {
+		name := p.Fset.PositionFor(pos, adjusted).Filename
+		if name == "" {
+			continue
+		}
+		for _, f := range p.GoFiles {
+			if filepath.Clean(f) == filepath.Clean(name) { // //line may use the other separator on Windows
+				return f
+			}
+		}
+	}
+	return ""
+}
+
 // notInEveryBuild checks that a type of another package, declared in the
 // file at path, exists in every build: that its file isn't limited to some
 // platforms or tags or, if it is, that other files declare it in the
@@ -419,7 +439,7 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // problem: the type is refused rather than mocked unchecked.
 func notInEveryBuild(path, name string, goMinor int) string {
 	if path == "" {
-		return "a file doppel wasn't told, so it can't check which builds declare it"
+		return "a file doppel can't find among its package's source files, so it can't check which builds declare it"
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments) // imports: for cgo
