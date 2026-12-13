@@ -2,6 +2,7 @@ package gen
 
 import (
 	"bytes"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -551,6 +552,45 @@ func TestSourceFileOfCgoCopy(t *testing.T) {
 		if got := sourceFile(p, f.Package); got != tt.want {
 			t.Errorf("//line %s: sourceFile = %q, want %q", tt.line, got, tt.want)
 		}
+	}
+}
+
+// An interface in a file doppel can't trace back to its source is refused
+// by name, as other unusable declarations are, and the package's other
+// interfaces are still selected: the run reports it instead of stopping.
+func TestSelectInterfacesUntracedFile(t *testing.T) {
+	dir := t.TempDir()
+	fset := token.NewFileSet()
+	copyName := filepath.Join(dir, "cache", "0123abcd-d")
+	untraced, err := parser.ParseFile(
+		fset,
+		copyName,
+		"//line /elsewhere/iface.go:1:1\npackage pkg\n\n//doppel:mock\ntype Iface interface{ Do() }\n",
+		parser.ParseComments,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainName := filepath.Join(dir, "plain.go")
+	plain, err := parser.ParseFile(fset, plainName, "package pkg\n\n//doppel:mock\ntype Plain interface{ Do() }\n",
+		parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &packages.Package{PkgPath: "example.com/pkg", Fset: fset, GoFiles: []string{plainName},
+		Syntax: []*ast.File{untraced, plain}}
+
+	names, unchecked := selectInterfaces(p, nil, false)
+	if !slices.Equal(names, []string{"Plain"}) {
+		t.Errorf("names = %v, want [Plain]", names)
+	}
+	want := "example.com/pkg.Iface is declared in iface.go, which doppel can't trace back to the package's " +
+		"source files, so it can't check which builds declare it"
+	if len(unchecked) != 1 || unchecked[0].name != "Iface" || unchecked[0].err.Error() != want {
+		t.Fatalf("unchecked = %v, want Iface: %q", unchecked, want)
+	}
+	if strings.Contains(unchecked[0].err.Error(), "0123abcd") {
+		t.Error("the message names the build cache's copy")
 	}
 }
 

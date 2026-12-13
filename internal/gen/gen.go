@@ -131,7 +131,8 @@ func Generate(cfg Config) ([]File, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range decls {
+		names, unchecked := selectInterfaces(p, localNames, byName)
+		for _, d := range slices.Concat(decls, unchecked) {
 			if !byName {
 				errs = append(errs, d.err) // a marked interface can't be mocked where it is
 				continue
@@ -139,10 +140,6 @@ func Generate(cfg Config) ([]File, error) {
 			if unusable[d.name] == nil {
 				unusable[d.name] = d.err
 			}
-		}
-		names, err := selectInterfaces(p, localNames, byName)
-		if err != nil {
-			return nil, err
 		}
 		var targets []target
 		for _, n := range names {
@@ -335,9 +332,13 @@ func checkOutput(output string) error {
 }
 
 // selectInterfaces returns the names to mock in p, in source order. Files
-// limited to some platforms are left out: unusableDecls reports those.
-func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]string, error) {
+// limited to some platforms are left out: unusableDecls reports those. The
+// interfaces of a file whose build constraints it can't check, such as a
+// cgo copy it can't trace back to its source, are returned as unusable,
+// to be reported with the other problems.
+func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]string, []unusableDecl) {
 	var names []string
+	var unchecked []unusableDecl // declared where doppel can't check its build constraints
 	for _, f := range p.Syntax {
 		declared := interfacesIn(f, wanted, byName)
 		if len(declared) == 0 {
@@ -346,24 +347,37 @@ func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]stri
 		// The source file, not a cgo file's rewritten copy, which has lost
 		// its import "C" and with it the cgo constraint.
 		src := sourceFile(p, f.Package)
-		if src == "" {
-			return nil, fmt.Errorf("%s: can't find the source file of %s to check its build constraints",
-				p.PkgPath, p.Fset.PositionFor(f.Package, false).Filename)
-		}
-		header := f
-		if src != p.Fset.PositionFor(f.Package, false).Filename {
+		var header *ast.File
+		var problem string
+		switch src {
+		case "":
+			// Named as its //line comment names it: the copy's own name is
+			// a build cache entry that means nothing to the user.
+			problem = fmt.Sprintf("%s, which doppel can't trace back to the package's source files",
+				filepath.Base(p.Fset.PositionFor(f.Package, true).Filename))
+		case p.Fset.PositionFor(f.Package, false).Filename:
+			header = f
+		default:
 			var err error
 			header, err = parser.ParseFile(token.NewFileSet(), src, nil, parser.ImportsOnly|parser.ParseComments)
 			if err != nil {
-				return nil, fmt.Errorf("%s: read %s to check its build constraints: %w", p.PkgPath, src, err)
+				problem = fmt.Sprintf("%s, which doppel can't read: %v", filepath.Base(src), err)
 			}
+		}
+		if problem != "" {
+			for _, n := range declared {
+				err := fmt.Errorf("%s.%s is declared in %s, so it can't check which builds declare it",
+					p.PkgPath, n, problem)
+				unchecked = append(unchecked, unusableDecl{name: n, err: err})
+			}
+			continue
 		}
 		if limitsBuilds(header, goMinor(p)) || platformNamed(src) {
 			continue
 		}
 		names = append(names, declared...)
 	}
-	return names, nil
+	return names, unchecked
 }
 
 // unusableDecl is an interface to mock declared where a mock of it would
