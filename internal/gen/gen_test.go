@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 )
 
 // TestCheckedInMocksAreUpToDate fails when a generated file in the repo no
@@ -522,6 +524,41 @@ func TestCgoFilesLimitBuilds(t *testing.T) {
 	if !limitsBuilds(f, 26) {
 		t.Error("limitsBuilds = false for a file importing \"C\"")
 	}
+}
+
+// sourceFile finds the file a cgo-rewritten copy came from through its
+// //line comment, also when -trimpath shortened the path there.
+func TestSourceFileOfCgoCopy(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "iface.go")
+	tests := []struct {
+		line, want string
+	}{
+		{filepath.ToSlash(src), src},                                // as built without -trimpath
+		{"example.com/mod/pkg/iface.go", src},                       // trimmed in the main module
+		{"example.com/mod@v1.2.3/pkg/iface.go", src},                // trimmed in a dependency
+		{"example.com/mod/pkg/other.go", ""},                        // not one of the package's files
+		{filepath.ToSlash(filepath.Join(dir, "x", "iface.go")), ""}, // absolute: must match exactly
+	}
+	for _, tt := range tests {
+		fset := token.NewFileSet()
+		copyName := filepath.Join(dir, "cache", "0123abcd-d") // like the build cache's copy
+		f, err := parser.ParseFile(fset, copyName, "//line "+tt.line+":1:1\npackage pkg\n", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &packages.Package{Fset: fset, GoFiles: []string{src, filepath.Join(dir, "plain.go")}}
+		if got := sourceFile(p, f.Package); got != tt.want {
+			t.Errorf("//line %s: sourceFile = %q, want %q", tt.line, got, tt.want)
+		}
+	}
+}
+
+// The end-to-end cgo cases again, with the -trimpath builds use.
+func TestCgoFilesThroughPackagesTrimpath(t *testing.T) {
+	needCgo(t)
+	t.Setenv("GOFLAGS", "-trimpath")
+	TestCgoFilesThroughPackages(t)
 }
 
 // needCgo skips a test that loads a cgo package when cgo is disabled or the

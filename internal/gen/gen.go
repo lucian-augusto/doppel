@@ -430,8 +430,13 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // cgo file: the go tool rewrites it without import "C" before type-checking,
 // and only the //line comments of the copy name the original. A //line
 // comment in an ordinary file, like goyacc's pointing at a .y file, renames
-// positions, not the file, so the file's own name comes first.
+// positions, not the file, so the file's own name comes first. Builds
+// with -trimpath may give the //line comment a trimmed path, like
+// example.com/mod/pkg/file.go, which go/scanner then resolves against the
+// copy's directory: such a name is matched by its base name, unique among
+// the files of a package's directory.
 func sourceFile(p *packages.Package, pos token.Pos) string {
+	copyDir := filepath.Dir(p.Fset.PositionFor(pos, false).Filename)
 	for _, adjusted := range []bool{false, true} {
 		name := p.Fset.PositionFor(pos, adjusted).Filename
 		if name == "" {
@@ -440,6 +445,13 @@ func sourceFile(p *packages.Package, pos token.Pos) string {
 		for _, f := range p.GoFiles {
 			if filepath.Clean(f) == filepath.Clean(name) { // //line may use the other separator on Windows
 				return f
+			}
+		}
+		if rel, err := filepath.Rel(copyDir, name); adjusted && err == nil && filepath.IsLocal(rel) {
+			for _, f := range p.GoFiles { // a relative //line name, as -trimpath writes
+				if filepath.Base(f) == filepath.Base(name) {
+					return f
+				}
 			}
 		}
 	}
