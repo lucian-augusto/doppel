@@ -2,14 +2,18 @@ package gen
 
 import (
 	"bytes"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 )
 
 // TestCheckedInMocksAreUpToDate fails when a generated file in the repo no
@@ -521,6 +525,124 @@ func TestCgoFilesLimitBuilds(t *testing.T) {
 	if !limitsBuilds(f, 26) {
 		t.Error("limitsBuilds = false for a file importing \"C\"")
 	}
+}
+
+// sourceFile finds the file a cgo-rewritten copy came from through its
+// //line comment, also when -trimpath shortened the path there.
+func TestSourceFileOfCgoCopy(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "iface.go")
+	tests := []struct {
+		line, want string
+	}{
+		{filepath.ToSlash(src), src},                                // as built without -trimpath
+		{"example.com/mod/pkg/iface.go", src},                       // trimmed in the main module
+		{"example.com/mod@v1.2.3/pkg/iface.go", src},                // trimmed in a dependency
+		{"example.com/mod/pkg/other.go", ""},                        // not one of the package's files
+		{filepath.ToSlash(filepath.Join(dir, "x", "iface.go")), ""}, // absolute: must match exactly
+	}
+	for _, tt := range tests {
+		fset := token.NewFileSet()
+		copyName := filepath.Join(dir, "cache", "0123abcd-d") // like the build cache's copy
+		f, err := parser.ParseFile(fset, copyName, "//line "+tt.line+":1:1\npackage pkg\n", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &packages.Package{Fset: fset, GoFiles: []string{src, filepath.Join(dir, "plain.go")}}
+		if got := sourceFile(p, f.Package); got != tt.want {
+			t.Errorf("//line %s: sourceFile = %q, want %q", tt.line, got, tt.want)
+		}
+	}
+}
+
+// An interface in a file doppel can't trace back to its source is refused
+// by name, as other unusable declarations are, and the package's other
+// interfaces are still selected: the run reports it instead of stopping.
+func TestSelectInterfacesUntracedFile(t *testing.T) {
+	dir := t.TempDir()
+	fset := token.NewFileSet()
+	copyName := filepath.Join(dir, "cache", "0123abcd-d")
+	untraced, err := parser.ParseFile(
+		fset,
+		copyName,
+		"//line /elsewhere/iface.go:1:1\npackage pkg\n\n//doppel:mock\ntype Iface interface{ Do() }\n",
+		parser.ParseComments,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainName := filepath.Join(dir, "plain.go")
+	plain, err := parser.ParseFile(fset, plainName, "package pkg\n\n//doppel:mock\ntype Plain interface{ Do() }\n",
+		parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &packages.Package{PkgPath: "example.com/pkg", Fset: fset, GoFiles: []string{plainName},
+		Syntax: []*ast.File{untraced, plain}}
+
+	names, unchecked := selectInterfaces(p, nil, false)
+	if !slices.Equal(names, []string{"Plain"}) {
+		t.Errorf("names = %v, want [Plain]", names)
+	}
+	want := "example.com/pkg.Iface is declared in iface.go, which doppel can't trace back to the package's " +
+		"source files, so it can't check which builds declare it"
+	if len(unchecked) != 1 || unchecked[0].name != "Iface" || unchecked[0].err.Error() != want {
+		t.Fatalf("unchecked = %v, want Iface: %q", unchecked, want)
+	}
+	if strings.Contains(unchecked[0].err.Error(), "0123abcd") {
+		t.Error("the message names the build cache's copy")
+	}
+}
+
+// The end-to-end cgo cases again, with the -trimpath builds use.
+func TestCgoFilesThroughPackagesTrimpath(t *testing.T) {
+	needCgo(t)
+	t.Setenv("GOFLAGS", "-trimpath")
+	TestCgoFilesThroughPackages(t)
+}
+
+// needCgo skips a test that loads a cgo package when cgo is disabled or the
+// C compiler isn't installed, as on some Windows machines.
+func needCgo(t *testing.T) {
+	t.Helper()
+	out, err := exec.Command("go", "env", "CGO_ENABLED", "CC").Output()
+	if err != nil {
+		t.Skipf("go env: %v", err)
+	}
+	env := strings.Fields(string(out))
+	if len(env) < 2 || env[0] != "1" {
+		t.Skip("cgo is disabled")
+	}
+	if _, err := exec.LookPath(env[1]); err != nil {
+		t.Skipf("no C compiler: %v", err)
+	}
+}
+
+// For a cgo package, go/packages type-checks copies the go tool rewrites
+// without import "C": the original files must be checked instead, so an
+// interface declared in a cgo file is refused when named with -i.
+func TestCgoFilesThroughPackages(t *testing.T) {
+	needCgo(t)
+	const cgofiles = "github.com/lucian-augusto/doppel/internal/gen/testdata/cgofiles"
+	t.Run("foreign", func(t *testing.T) {
+		_, err := generateForeign(cgofiles + ".CgoOnly")
+		if want := "cgofiles.CgoOnly is declared in iface.go, a file with build constraints that not every " +
+			"build meets"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+	})
+	t.Run("foreign, declared with and without cgo", func(t *testing.T) {
+		if _, err := generateForeign(cgofiles + ".Both"); err != nil {
+			t.Errorf("err = %v, want Both mocked", err)
+		}
+	})
+	t.Run("local, named with -i", func(t *testing.T) {
+		_, err := Generate(Config{Dir: "testdata/cgofiles", Interfaces: []string{"CgoOnly"}})
+		if want := "cgofiles.CgoOnly is declared in iface.go, a file with build constraints that not every " +
+			"build meets"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+	})
 }
 
 // With -i, interfaces marked with the directive are left out, as before:

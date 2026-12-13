@@ -131,7 +131,8 @@ func Generate(cfg Config) ([]File, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, d := range decls {
+		names, unchecked := selectInterfaces(p, localNames, byName)
+		for _, d := range slices.Concat(decls, unchecked) {
 			if !byName {
 				errs = append(errs, d.err) // a marked interface can't be mocked where it is
 				continue
@@ -139,10 +140,6 @@ func Generate(cfg Config) ([]File, error) {
 			if unusable[d.name] == nil {
 				unusable[d.name] = d.err
 			}
-		}
-		names, err := selectInterfaces(p, localNames, byName)
-		if err != nil {
-			return nil, err
 		}
 		var targets []target
 		for _, n := range names {
@@ -241,7 +238,7 @@ func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]ta
 		}
 	}
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
 		Dir:  dir,
 	}, paths...)
 	if err != nil {
@@ -278,8 +275,7 @@ func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]ta
 				sp.Arg, sp.Path, into))
 		default:
 			if obj, ok := p.Types.Scope().Lookup(sp.Name).(*types.TypeName); ok {
-				if why := notInEveryBuild(p.Fset.PositionFor(obj.Pos(), false).Filename, obj.Name(),
-					goMinor(intoPkg)); why != "" {
+				if why := notInEveryBuild(sourceFile(p, obj.Pos()), obj.Name(), goMinor(intoPkg)); why != "" {
 					errs = append(errs, fmt.Errorf("-i %s: %s.%s is declared in %s", sp.Arg, sp.Path, sp.Name, why))
 					continue
 				}
@@ -336,18 +332,52 @@ func checkOutput(output string) error {
 }
 
 // selectInterfaces returns the names to mock in p, in source order. Files
-// limited to some platforms are left out: unusableDecls reports those.
-func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]string, error) {
+// limited to some platforms are left out: unusableDecls reports those. The
+// interfaces of a file whose build constraints it can't check, such as a
+// cgo copy it can't trace back to its source, are returned as unusable,
+// to be reported with the other problems.
+func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]string, []unusableDecl) {
 	var names []string
+	var unchecked []unusableDecl // declared where doppel can't check its build constraints
 	for _, f := range p.Syntax {
-		// PositionFor without line directives: the file's real name, not
-		// the one a //line comment gives its code.
-		if limitsBuilds(f, goMinor(p)) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
+		declared := interfacesIn(f, wanted, byName)
+		if len(declared) == 0 {
+			continue // like the files cgo writes from scratch, which have no source
+		}
+		// The source file, not a cgo file's rewritten copy, which has lost
+		// its import "C" and with it the cgo constraint.
+		src := sourceFile(p, f.Package)
+		var header *ast.File
+		var problem string
+		switch src {
+		case "":
+			// Named as its //line comment names it: the copy's own name is
+			// a build cache entry that means nothing to the user.
+			problem = fmt.Sprintf("%s, which doppel can't trace back to the package's source files",
+				filepath.Base(p.Fset.PositionFor(f.Package, true).Filename))
+		case p.Fset.PositionFor(f.Package, false).Filename:
+			header = f
+		default:
+			var err error
+			header, err = parser.ParseFile(token.NewFileSet(), src, nil, parser.ImportsOnly|parser.ParseComments)
+			if err != nil {
+				problem = fmt.Sprintf("%s, which doppel can't read: %v", filepath.Base(src), err)
+			}
+		}
+		if problem != "" {
+			for _, n := range declared {
+				err := fmt.Errorf("%s.%s is declared in %s, so it can't check which builds declare it",
+					p.PkgPath, n, problem)
+				unchecked = append(unchecked, unusableDecl{name: n, err: err})
+			}
 			continue
 		}
-		names = append(names, interfacesIn(f, wanted, byName)...)
+		if limitsBuilds(header, goMinor(p)) || platformNamed(src) {
+			continue
+		}
+		names = append(names, declared...)
 	}
-	return names, nil
+	return names, unchecked
 }
 
 // unusableDecl is an interface to mock declared where a mock of it would
@@ -409,6 +439,39 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 	return decls, nil
 }
 
+// sourceFile returns the source file of p that declares what is at pos, or
+// "" if it can't tell. That's the file go/packages parsed, except for a
+// cgo file: the go tool rewrites it without import "C" before type-checking,
+// and only the //line comments of the copy name the original. A //line
+// comment in an ordinary file, like goyacc's pointing at a .y file, renames
+// positions, not the file, so the file's own name comes first. Builds
+// with -trimpath may give the //line comment a trimmed path, like
+// example.com/mod/pkg/file.go, which go/scanner then resolves against the
+// copy's directory: such a name is matched by its base name, unique among
+// the files of a package's directory.
+func sourceFile(p *packages.Package, pos token.Pos) string {
+	copyDir := filepath.Dir(p.Fset.PositionFor(pos, false).Filename)
+	for _, adjusted := range []bool{false, true} {
+		name := p.Fset.PositionFor(pos, adjusted).Filename
+		if name == "" {
+			continue
+		}
+		for _, f := range p.GoFiles {
+			if filepath.Clean(f) == filepath.Clean(name) { // //line may use the other separator on Windows
+				return f
+			}
+		}
+		if rel, err := filepath.Rel(copyDir, name); adjusted && err == nil && filepath.IsLocal(rel) {
+			for _, f := range p.GoFiles { // a relative //line name, as -trimpath writes
+				if filepath.Base(f) == filepath.Base(name) {
+					return f
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // notInEveryBuild checks that a type of another package, declared in the
 // file at path, exists in every build: that its file isn't limited to some
 // platforms or tags or, if it is, that other files declare it in the
@@ -419,7 +482,7 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // problem: the type is refused rather than mocked unchecked.
 func notInEveryBuild(path, name string, goMinor int) string {
 	if path == "" {
-		return "a file doppel wasn't told, so it can't check which builds declare it"
+		return "a file doppel can't find among its package's source files, so it can't check which builds declare it"
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments) // imports: for cgo
@@ -1276,10 +1339,9 @@ func declaredNames(p *packages.Package, output string) (map[string]string, map[s
 	names := map[string]string{}
 	regs := map[string]string{} // interface (path.Name) -> "MockX in file", from other generated files
 	for _, n := range p.Types.Scope().Names() {
-		pos := p.Fset.PositionFor(p.Types.Scope().Lookup(n).Pos(), false)
 		names[n] = "package " + p.Name
-		if pos.Filename != "" {
-			names[n] = filepath.Base(pos.Filename)
+		if src := sourceFile(p, p.Types.Scope().Lookup(n).Pos()); src != "" {
+			names[n] = filepath.Base(src) // cgo.go, not the build cache's copy of it
 		}
 	}
 	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
