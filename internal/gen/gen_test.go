@@ -543,7 +543,7 @@ func needCgo(t *testing.T) {
 
 // For a cgo package, go/packages type-checks copies the go tool rewrites
 // without import "C": the original files must be checked instead, so an
-// interface of another package declared in a cgo file is refused.
+// interface declared in a cgo file is refused when named with -i.
 func TestCgoFilesThroughPackages(t *testing.T) {
 	needCgo(t)
 	const cgofiles = "github.com/lucian-augusto/doppel/internal/gen/testdata/cgofiles"
@@ -557,6 +557,13 @@ func TestCgoFilesThroughPackages(t *testing.T) {
 	t.Run("foreign, declared with and without cgo", func(t *testing.T) {
 		if _, err := generateForeign(cgofiles + ".Both"); err != nil {
 			t.Errorf("err = %v, want Both mocked", err)
+		}
+	})
+	t.Run("local, named with -i", func(t *testing.T) {
+		_, err := Generate(Config{Dir: "testdata/cgofiles", Interfaces: []string{"CgoOnly"}})
+		if want := "cgofiles.CgoOnly is declared in iface.go, a file with build constraints that not every " +
+			"build meets"; err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
 		}
 	})
 }

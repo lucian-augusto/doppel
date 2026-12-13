@@ -339,12 +339,29 @@ func checkOutput(output string) error {
 func selectInterfaces(p *packages.Package, wanted []string, byName bool) ([]string, error) {
 	var names []string
 	for _, f := range p.Syntax {
-		// PositionFor without line directives: the file's real name, not
-		// the one a //line comment gives its code.
-		if limitsBuilds(f, goMinor(p)) || platformNamed(p.Fset.PositionFor(f.Package, false).Filename) {
+		declared := interfacesIn(f, wanted, byName)
+		if len(declared) == 0 {
+			continue // like the files cgo writes from scratch, which have no source
+		}
+		// The source file, not a cgo file's rewritten copy, which has lost
+		// its import "C" and with it the cgo constraint.
+		src := sourceFile(p, f.Package)
+		if src == "" {
+			return nil, fmt.Errorf("%s: can't find the source file of %s to check its build constraints",
+				p.PkgPath, p.Fset.PositionFor(f.Package, false).Filename)
+		}
+		header := f
+		if src != p.Fset.PositionFor(f.Package, false).Filename {
+			var err error
+			header, err = parser.ParseFile(token.NewFileSet(), src, nil, parser.ImportsOnly|parser.ParseComments)
+			if err != nil {
+				return nil, fmt.Errorf("%s: read %s to check its build constraints: %w", p.PkgPath, src, err)
+			}
+		}
+		if limitsBuilds(header, goMinor(p)) || platformNamed(src) {
 			continue
 		}
-		names = append(names, interfacesIn(f, wanted, byName)...)
+		names = append(names, declared...)
 	}
 	return names, nil
 }
@@ -1296,10 +1313,9 @@ func declaredNames(p *packages.Package, output string) (map[string]string, map[s
 	names := map[string]string{}
 	regs := map[string]string{} // interface (path.Name) -> "MockX in file", from other generated files
 	for _, n := range p.Types.Scope().Names() {
-		pos := p.Fset.PositionFor(p.Types.Scope().Lookup(n).Pos(), false)
 		names[n] = "package " + p.Name
-		if pos.Filename != "" {
-			names[n] = filepath.Base(pos.Filename)
+		if src := sourceFile(p, p.Types.Scope().Lookup(n).Pos()); src != "" {
+			names[n] = filepath.Base(src) // cgo.go, not the build cache's copy of it
 		}
 	}
 	files := slices.Concat(p.GoFiles, p.IgnoredFiles)
