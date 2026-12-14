@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -14,8 +15,13 @@ type Difference struct {
 	Expected string
 }
 
-// maxShown is the most characters of a value a Difference shows.
-const maxShown = 200
+const (
+	// maxShown is the most characters of a value a Difference shows.
+	maxShown = 200
+	// lead is how many equal characters a Difference shows before the
+	// first different one, when the values are cut to show it.
+	lead = 40
+)
 
 // Diff lists where actual and expected differ, comparing like Equal, in the
 // order a reader would scan them: struct fields in declaration order, list
@@ -40,7 +46,16 @@ type differ struct {
 	seen  map[visit]bool
 }
 
+// add records a difference, shortening the two descriptions together so
+// they show where they first differ.
 func (d *differ) add(path, actual, expected string) {
+	ra, rb, start := window([]rune(actual), []rune(expected))
+	asIs := func(s string) string { return s }
+	d.addShown(path, cut(ra, start, asIs), cut(rb, start, asIs))
+}
+
+// addShown records a difference whose descriptions are short enough.
+func (d *differ) addShown(path, actual, expected string) {
 	if len(d.diffs) < d.limit {
 		d.diffs = append(d.diffs, Difference{Path: path, Actual: actual, Expected: expected})
 	} else {
@@ -144,35 +159,76 @@ func (d *differ) walkMap(path string, a, b reflect.Value) {
 func (d *differ) walkString(path, a, b string) {
 	la, lb := strings.Split(a, "\n"), strings.Split(b, "\n")
 	if len(la) == 1 && len(lb) == 1 {
-		d.add(path, describe(a), describe(b))
+		d.addStrings(path, a, b)
 		return
 	}
 	for i := range max(len(la), len(lb)) {
-		line := func(ls []string) string {
-			if i < len(ls) {
-				return describe(ls[i])
-			}
-			return "no line"
+		p := strings.TrimSpace(fmt.Sprintf("%s line %d", path, i+1))
+		switch {
+		case i >= len(la):
+			d.add(p, "no line", describe(lb[i]))
+		case i >= len(lb):
+			d.add(p, describe(la[i]), "no line")
+		case la[i] != lb[i]:
+			d.addStrings(p, la[i], lb[i])
+		default:
+			continue
 		}
-		if i >= len(la) || i >= len(lb) || la[i] != lb[i] {
-			d.add(strings.TrimSpace(fmt.Sprintf("%s line %d", path, i+1)), line(la), line(lb))
-			return
-		}
+		return
 	}
 }
 
-// describe formats v for a Difference, shortened to maxShown characters.
-// Unlike Format, it shows the value behind a non-nil pointer, not its
-// address: an assertion's values belong to the test's goroutine.
-func describe(v any) string {
-	s := Format(v)
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && !rv.IsNil() {
-		s = "&" + Format(rv.Elem().Interface())
+// addStrings records two different strings. Long ones are cut around their
+// first different character, whose position the path then gives, counted
+// in the strings themselves rather than in their quoted form.
+func (d *differ) addStrings(path, a, b string) {
+	ra, rb, start := window([]rune(a), []rune(b))
+	if start > 0 {
+		path = strings.TrimSpace(fmt.Sprintf("%s character %d", path, start+lead+1))
 	}
-	if r := []rune(s); len(r) > maxShown {
-		return string(r[:maxShown]) + "…"
+	d.addShown(path, cut(ra, start, strconv.Quote), cut(rb, start, strconv.Quote))
+}
+
+// window returns where to start showing a and b: at 0, unless they are too
+// long to show whole and first differ too far in, then lead characters
+// before the first difference.
+func window(a, b []rune) ([]rune, []rune, int) {
+	if len(a) <= maxShown && len(b) <= maxShown {
+		return a, b, 0
+	}
+	same := 0
+	for same < min(len(a), len(b)) && a[same] == b[same] {
+		same++
+	}
+	if same <= maxShown-lead {
+		return a, b, 0
+	}
+	return a, b, same - lead
+}
+
+// cut shows at most maxShown characters of r from start, formatted by
+// show, with … where characters were left out.
+func cut(r []rune, start int, show func(string) string) string {
+	start = min(start, len(r))
+	end := min(len(r), start+maxShown)
+	s := show(string(r[start:end]))
+	if start > 0 {
+		s = "…" + s
+	}
+	if end < len(r) {
+		s += "…"
 	}
 	return s
+}
+
+// describe formats v for a Difference. Unlike Format, it shows the value
+// behind a non-nil pointer, not its address: an assertion's values belong
+// to the test's goroutine.
+func describe(v any) string {
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && !rv.IsNil() {
+		return "&" + Format(rv.Elem().Interface())
+	}
+	return Format(v)
 }
 
 // describeTyped is describe with the dynamic type, for values whose types

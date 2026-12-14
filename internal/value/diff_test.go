@@ -3,6 +3,7 @@ package value
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,9 +140,73 @@ func TestDiffLimitAndCycles(t *testing.T) {
 		t.Errorf("Diff of cycles = %v, want .Name only", diffs)
 	}
 
+}
+
+// note is compared with its Equal method, so a diff shows it whole.
+type note struct{ Text string }
+
+func (n note) Equal(o note) bool { return n.Text == o.Text }
+
+// Long values are cut around their first difference, so the two sides never
+// look the same.
+func TestDiffLongValues(t *testing.T) {
+	x40 := strings.Repeat("x", 40)
 	long := strings.Repeat("x", 500)
-	if diffs, _ := Diff(long, long+"y", 10); len(diffs) != 1 || !strings.HasSuffix(diffs[0].Actual, "…") {
-		t.Errorf("Diff of long strings = %v, want them shortened", diffs)
+	json := (`{"items":[` + strings.Repeat(`"item",`, 100) + `"last"]}`)[:600]
+	jsonB := json[:450] + "Z" + json[451:]
+	nested := struct{ Body string }{"head\n" + json}
+	nestedB := struct{ Body string }{"head\n" + jsonB}
+	short := struct{ Body string }{strings.Repeat("y", 300)}
+	shortB := struct{ Body string }{"z" + strings.Repeat("y", 299)}
+
+	tests := []struct {
+		name                             string
+		actual, expected                 any
+		path, actualShown, expectedShown string
+	}{
+		{"one longer", long, long + "y", "character 501", `…"` + x40 + `"`, `…"` + x40 + `y"`},
+		{
+			"late difference",
+			json, jsonB,
+			"character 451",
+			"…" + strconv.Quote(json[410:]),
+			"…" + strconv.Quote(jsonB[410:]),
+		},
+		{
+			"line of a nested string",
+			nested, nestedB,
+			".Body line 2 character 451",
+			"…" + strconv.Quote(json[410:]),
+			"…" + strconv.Quote(jsonB[410:]),
+		},
+		{
+			"early difference: cut at the end",
+			short, shortB,
+			".Body",
+			strconv.Quote(strings.Repeat("y", 200)) + "…",
+			strconv.Quote("z"+strings.Repeat("y", 199)) + "…",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			diffs, _ := Diff(tt.actual, tt.expected, 10)
+			if len(diffs) != 1 {
+				t.Fatalf("Diff = %v, want 1 difference", diffs)
+			}
+			d := diffs[0]
+			if d.Path != tt.path || d.Actual != tt.actualShown || d.Expected != tt.expectedShown {
+				t.Errorf("Diff = %q: %s / %s\nwant %q: %s / %s",
+					d.Path, d.Actual, d.Expected, tt.path, tt.actualShown, tt.expectedShown)
+			}
+		})
+	}
+
+	// A long value that isn't a string is cut the same way, with no position.
+	a, b := note{json}, note{jsonB}
+	diffs, _ := Diff(a, b, 10)
+	if len(diffs) != 1 || diffs[0].Path != "" || diffs[0].Actual == diffs[0].Expected ||
+		!strings.HasPrefix(diffs[0].Actual, "…") || !strings.Contains(diffs[0].Expected, "Z") {
+		t.Errorf("Diff of long notes = %v, want them cut around the difference", diffs)
 	}
 }
 
