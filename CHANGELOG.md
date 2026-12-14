@@ -7,6 +7,10 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+Requires Go 1.26 or newer.
+
 ### Added
 
 - **Package `assert`**, for any value, mocked or not: `Equal`, `NotEqual`, `Same`,
@@ -25,7 +29,7 @@ versions may contain breaking changes; they will be listed here.
   failures reported after it, such as a mock's unmet expectations at cleanup, still
   fail the test.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the
-  coming assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
+  assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
   and the rest, under the same names. `mock.Matcher` is now an alias of
   `match.Matcher`, so generated mocks keep compiling without regenerating them.
 - **`match.Same(p)`** matches the pointer `p` itself, where `match.Eq(p)` matches any
@@ -173,7 +177,8 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
-[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/lucian-augusto/doppel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...v0.2.0
 [#8]: https://github.com/lucian-augusto/doppel/issues/8
