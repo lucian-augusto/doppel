@@ -58,6 +58,12 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       - run: go vet ./...
+      - if: matrix.os == 'windows-latest'
+        continue-on-error: true
+        run: go test -race -v -count=1 ./assert
+      - if: matrix.os == 'windows-latest'
+        continue-on-error: true
+        run: go test -v -count=1 ./assert
       - run: go test -race ./...
 
   # Uses doppel from a separate module, as a project depending on it would.
