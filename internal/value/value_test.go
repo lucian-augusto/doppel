@@ -156,6 +156,10 @@ func TestEqualShortcut(t *testing.T) {
 	}
 }
 
+type panicky struct{ msg string }
+
+func (p *panicky) Error() string { return p.msg }
+
 func TestFormat(t *testing.T) {
 	var p *int
 	tests := []struct {
@@ -166,6 +170,7 @@ func TestFormat(t *testing.T) {
 		{"a", `"a"`},
 		{errors.New("boom"), `error("boom")`},
 		{p, "(*int)(nil)"},
+		{(*panicky)(nil), "(*value.panicky)(nil)"}, // an error method would panic
 		{[]int{1}, "[]int{1}"},
 	}
 	for _, tt := range tests {

@@ -35,6 +35,9 @@ versions may contain breaking changes; they will be listed here.
 
 ### Fixed
 
+- **Failure messages no longer panic on an error holding a nil pointer.** Describing
+  an argument such as a nil `*MyError` passed as an `error` called its `Error` method,
+  which could panic; it is now shown as `(*MyError)(nil)`.
 - **`doppel gen -i` refuses interfaces of other packages that don't exist in every
   build** ([#27]): those declared in a file limited to some operating systems,
   architectures or build tags, whose mocks compiled where they were generated but

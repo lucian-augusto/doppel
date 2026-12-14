@@ -15,6 +15,9 @@ import (
 // pointer: the value behind it may be in use by another goroutine (a context
 // being cancelled, say), and reading it would race.
 func Format(v any) string {
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return fmt.Sprintf("(%T)(nil)", v) // before calling methods such as Error on it
+	}
 	switch x := v.(type) {
 	case nil:
 		return "nil"
@@ -25,10 +28,7 @@ func Format(v any) string {
 	case string:
 		return strconv.Quote(x)
 	}
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return fmt.Sprintf("(%T)(nil)", v)
-		}
+	if reflect.ValueOf(v).Kind() == reflect.Pointer {
 		return fmt.Sprintf("(%T)(%p)", v, v)
 	}
 	return fmt.Sprintf("%#v", v)
