@@ -188,6 +188,34 @@ import path:
 //go:generate go tool doppel gen -o doppel_foreign_mocks_test.go -i net/http.RoundTripper
 ```
 
+## Assertions
+
+doppel's `assert` package replaces testify's `assert` and `require`, with three
+differences:
+
+- **The value being checked comes first:** `assert.Equal(t, actual, expected)`, the
+  reverse of testify's `assert.Equal(t, expected, actual)`. Swap the arguments when
+  you migrate, or failures will call the expected value "actual".
+- **A failure stops the test**, like `require`. To check several things and see every
+  failure, group them in `assert.All(t, func(t testing.TB) { ... })`, like testify's
+  `assert` or JUnit's `assertAll`.
+- **`Equal` is typed:** both values must have the same type, so `Equal(t, n, 5)` with
+  an `int64` `n` doesn't compile until it's `int64(5)`.
+
+| testify | doppel |
+|---|---|
+| `assert.Equal(t, expected, actual)` | `assert.Equal(t, actual, expected)` |
+| `require.NoError(t, err)` | `assert.NoError(t, err)` |
+| `assert.ErrorAs(t, err, &target)` | `target := assert.ErrorAs[*MyErr](t, err)` |
+| `assert.ElementsMatch(t, expected, actual)` | `assert.ElementsMatch(t, actual, expected)` |
+| `assert.PanicsWithValue(t, v, f)` | `assert.PanicsWith(t, f, match.Eq(v))` |
+| `assert.Eventually(t, cond, waitFor, tick)` | `assert.Eventually(t, cond, timeout)`, checked every 10ms |
+| `assert.Never(t, cond, waitFor, tick)` | `assert.Never(t, cond, duration)` |
+| `assert.Regexp`, `assert.Greater`... | `assert.That(t, v, match.MatchesRegexp(...))`, `match.GreaterThan(...)` |
+
+Inside `clock.Test`, `Eventually` and `Never` wait in fake time, so a one-minute
+timeout costs nothing.
+
 ## Beyond mocking
 
 doppel also covers what you'd otherwise write by hand:

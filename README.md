@@ -231,6 +231,9 @@ checkout_test.go:14: assert.Equal: values differ at 2 paths
 - Collections: `Len`, `Empty`, `NotEmpty`, `Contains`, `ContainsKey`, and
   `ElementsMatch`, which ignores order and lists what's missing and what's unexpected.
 - Panics: `Panics`, which returns the panic's value, and `PanicsWith(t, f, matcher)`.
+- Background work: `Eventually(t, cond, timeout)` checks that a condition becomes true
+  in time, and `Never(t, cond, duration)` that it stays false. They check every 10ms
+  and wait with the `time` package, so inside `clock.Test` they take no real time.
 - Anything else: `That(t, value, matcher)` with a matcher from package `match`.
 
 To see every failure at once instead of stopping at the first, group the checks
