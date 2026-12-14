@@ -15,7 +15,8 @@ versions may contain breaking changes; they will be listed here.
   `ContainsKey`, `ElementsMatch`, `Panics`, `PanicsWith` and `That`, which takes a
   matcher from package `match`. The value being checked comes first; a failed
   assertion stops the test and reports at its line. `Equal` compares like `match.Eq`
-  and lists the paths that differ. `assert.All` checks several things at once, like
+  and lists the paths that differ. `Len`, `Empty`, `NotEmpty`, `Zero` and `NotZero`
+  look inside interfaces, so they work on decoded JSON and `map[string]any`. `assert.All` checks several things at once, like
   JUnit's `assertAll`: inside it, assertions record their failures and go on, and the
   test stops at the end with all of them.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the

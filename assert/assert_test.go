@@ -1,6 +1,7 @@
 package assert
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -70,6 +71,16 @@ type wrapErr struct{ inner error }
 
 func (e *wrapErr) Error() string { return "wrap: " + e.inner.Error() }
 func (e *wrapErr) Unwrap() error { return e.inner }
+
+// jsonData is decoded JSON, whose values are interfaces.
+var jsonData = func() map[string]any {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(`{"name":"doppel","count":0,"tags":["a","b"],"meta":{"k":1},"empty":[]}`),
+		&m); err != nil {
+		panic(err)
+	}
+	return m
+}()
 
 type server struct {
 	Name  string
@@ -180,6 +191,25 @@ func TestAssertions(t *testing.T) {
 		{"Zero fails", func(t testing.TB) { Zero(t, 5) }, "assert.Zero: actual 5, expected the zero int"},
 		{"NotZero", func(t testing.TB) { NotZero(t, "x") }, ""},
 		{"NotZero fails", func(t testing.TB) { NotZero(t, "") }, "assert.NotZero: actual the zero string"},
+		{"Zero of a nil interface", func(t testing.TB) { Zero(t, any(nil)) }, ""},
+		{"Zero of an interface holding zero", func(t testing.TB) { Zero(t, jsonData["count"]) }, ""},
+		{"Zero of an interface holding nil", func(t testing.TB) { Zero(t, any((*int)(nil))) }, ""},
+		{
+			"Zero of an interface fails",
+			func(t testing.TB) { Zero(t, jsonData["name"]) },
+			`assert.Zero: actual "doppel", expected the zero string`,
+		},
+		{"NotZero of an interface", func(t testing.TB) { NotZero(t, jsonData["name"]) }, ""},
+		{
+			"NotZero of an interface holding zero",
+			func(t testing.TB) { NotZero(t, jsonData["count"]) },
+			"assert.NotZero: actual the zero float64",
+		},
+		{
+			"NotZero of a nil interface",
+			func(t testing.TB) { NotZero(t, jsonData["missing"]) },
+			"assert.NotZero: actual nil interface {}",
+		},
 
 		{"NoError", func(t testing.TB) { NoError(t, nil) }, ""},
 		{"NoError fails", func(t testing.TB) { NoError(t, errNotFound) }, `assert.NoError: actual error("not found")`},
@@ -258,6 +288,27 @@ func TestAssertions(t *testing.T) {
 		},
 		{"NotEmpty", func(t testing.TB) { NotEmpty(t, map[int]int{1: 1}) }, ""},
 		{"NotEmpty fails", func(t testing.TB) { NotEmpty(t, []int{}) }, "assert.NotEmpty: actual empty []int{}"},
+		// Interfaces, as in decoded JSON: the value they hold has the length.
+		{"Len of an interface holding a slice", func(t testing.TB) { Len(t, jsonData["tags"], 2) }, ""},
+		{"Len of an interface holding a map", func(t testing.TB) { Len(t, jsonData["meta"], 1) }, ""},
+		{"Len of an interface holding a string", func(t testing.TB) { Len(t, jsonData["name"], 6) }, ""},
+		{"Empty of an interface holding an empty slice", func(t testing.TB) { Empty(t, jsonData["empty"]) }, ""},
+		{"NotEmpty of an interface", func(t testing.TB) { NotEmpty(t, jsonData["tags"]) }, ""},
+		{
+			"Len of an interface fails",
+			func(t testing.TB) { Len(t, jsonData["tags"], 1) },
+			`assert.Len: actual length 2, expected 1: []interface {}{"a", "b"}`,
+		},
+		{
+			"Len of a nil interface",
+			func(t testing.TB) { Len(t, jsonData["missing"], 0) },
+			"assert.Len: actual interface {}, which has no length",
+		},
+		{
+			"Empty of an interface holding a number",
+			func(t testing.TB) { Empty(t, jsonData["count"]) },
+			"assert.Empty: actual interface {}, which has no length",
+		},
 
 		{"Contains", func(t testing.TB) { Contains(t, []string{"a", "b"}, "b") }, ""},
 		{"Contains times", func(t testing.TB) { Contains(t, []time.Time{utc}, brt) }, ""},
