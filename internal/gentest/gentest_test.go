@@ -15,6 +15,7 @@ import (
 
 	dclock "github.com/lucian-augusto/doppel/clock"
 	othermock "github.com/lucian-augusto/doppel/internal/gentest/other"
+	"github.com/lucian-augusto/doppel/match"
 	"github.com/lucian-augusto/doppel/mock"
 )
 
@@ -24,13 +25,13 @@ func TestVariadicAndNoResults(t *testing.T) {
 	l.When().Log(1, "plain")                 // no variadic args
 	l.When().Log(2, "with args", "user", 42) // exact variadic args
 	l.When().LogMatching(
-		mock.Eq(3),
-		mock.Any[string](),
-		mock.That("two args", func(a []any) bool { return len(a) == 2 }),
+		match.Eq(3),
+		match.Any[string](),
+		match.That("two args", func(a []any) bool { return len(a) == 2 }),
 	)
 
 	var seen []string
-	l.When().LogMatching(mock.Eq(4), mock.Any[string](), mock.Any[[]any]()).
+	l.When().LogMatching(match.Eq(4), match.Any[string](), match.Any[[]any]()).
 		Do(func(level int, msg string, args ...any) { seen = append(seen, msg) })
 
 	var lg Logger = l
@@ -51,9 +52,9 @@ func TestVariadicAndNoResults(t *testing.T) {
 func TestGenericInterface(t *testing.T) {
 	s := NewMockStore[string, int](t)
 	s.When().Get("a").Return(1, true)
-	s.When().GetMatching(mock.Any[string]()).Return(0, false)
+	s.When().GetMatching(match.Any[string]()).Return(0, false)
 	keys := mock.Captor[int]()
-	s.When().PutMatching(mock.Eq("b"), keys).Return(nil)
+	s.When().PutMatching(match.Eq("b"), keys).Return(nil)
 	s.When().Keys().Return([]string{"a", "b"})
 
 	var st Store[string, int] = s
@@ -73,7 +74,7 @@ func TestGenericInterface(t *testing.T) {
 
 func TestEmbeddedInterfaceAndNamedResults(t *testing.T) {
 	s := NewMockStream(t)
-	s.When().ReadMatching(mock.Any[context.Context](), mock.Any[[]byte]()).
+	s.When().ReadMatching(match.Any[context.Context](), match.Any[[]byte]()).
 		Do(func(ctx context.Context, p []byte) (int, error) { return copy(p, "hello"), nil })
 	s.When().Close().Return(nil).Once()
 
@@ -93,13 +94,13 @@ func TestUnnamedAndReservedParameterNames(t *testing.T) {
 	boom := errors.New("boom")
 	w.When().Do("x", 1).Return(boom)
 	w.When().ApplyMatching(
-		mock.Any[map[string]int](),
-		mock.Any[io.Reader](),
-		mock.Any[func() error](),
-		mock.Eq(othermock.Thing{ID: 9}),
+		match.Any[map[string]int](),
+		match.Any[io.Reader](),
+		match.Any[func() error](),
+		match.Eq(othermock.Thing{ID: 9}),
 	)
 	w.When().Blank("", 0).Return(true)
-	w.When().PingMatching(mock.Any[context.Context]()).Return(nil)
+	w.When().PingMatching(match.Any[context.Context]()).Return(nil)
 
 	var wi Weird = w
 	if err := wi.Do("x", 1); !errors.Is(err, boom) {
@@ -161,7 +162,7 @@ func TestInjectGenericMock(t *testing.T) {
 func TestGeneratedDelayHonoursContext(t *testing.T) {
 	dclock.Test(t, func(t *testing.T) {
 		s := NewMockStream(t)
-		s.When().ReadMatching(mock.Any[context.Context](), mock.Any[[]byte]()).Return(5, nil).Delay(time.Minute)
+		s.When().ReadMatching(match.Any[context.Context](), match.Any[[]byte]()).Return(5, nil).Delay(time.Minute)
 
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
@@ -193,7 +194,7 @@ func TestParametersNamedLikeBuiltins(t *testing.T) {
 	b := NewMockBuiltins(t)
 	b.When().Log(3, "n")
 	b.When().Log(1, "n", "a", 2)
-	b.When().WrapMatching(mock.Any[error](), mock.Eq[any](7)).Return(io.EOF)
+	b.When().WrapMatching(match.Any[error](), match.Eq[any](7)).Return(io.EOF)
 
 	b.Log(3, "n")
 	b.Log(1, "n", "a", 2)
@@ -222,7 +223,7 @@ func TestParameterNamedLikeTypeParameter(t *testing.T) {
 func TestGeneratedMocksRecordArgumentsAsCalled(t *testing.T) {
 	t.Run("variadic", func(t *testing.T) {
 		l := NewMockLogger(t)
-		l.When().LogMatching(mock.Any[int](), mock.Any[string](), mock.Any[[]any]())
+		l.When().LogMatching(match.Any[int](), match.Any[string](), match.Any[[]any]())
 
 		args := []any{"user", 42}
 		var lg Logger = l
@@ -238,7 +239,7 @@ func TestGeneratedMocksRecordArgumentsAsCalled(t *testing.T) {
 	t.Run("reused buffer", func(t *testing.T) {
 		s := NewMockStream(t)
 		read := mock.Captor[[]byte]()
-		s.When().ReadMatching(mock.Any[context.Context](), read).
+		s.When().ReadMatching(match.Any[context.Context](), read).
 			Do(func(ctx context.Context, p []byte) (int, error) { return copy(p, "hello"), nil })
 
 		var st Stream = s
@@ -258,10 +259,10 @@ func TestGeneratedMocksRecordArgumentsAsCalled(t *testing.T) {
 	t.Run("map", func(t *testing.T) {
 		w := NewMockWeird(t)
 		w.When().ApplyMatching(
-			mock.Any[map[string]int](),
-			mock.Any[io.Reader](),
-			mock.Any[func() error](),
-			mock.Any[othermock.Thing](),
+			match.Any[map[string]int](),
+			match.Any[io.Reader](),
+			match.Any[func() error](),
+			match.Any[othermock.Thing](),
 		)
 		m := map[string]int{"a": 1}
 		w.Apply(m, nil, nil, othermock.Thing{})
@@ -274,7 +275,7 @@ func TestGeneratedMocksRecordArgumentsAsCalled(t *testing.T) {
 
 	t.Run("RecordAsPassed", func(t *testing.T) {
 		l := NewMockLogger(t, mock.RecordAsPassed())
-		l.When().LogMatching(mock.Any[int](), mock.Any[string](), mock.Any[[]any]())
+		l.When().LogMatching(match.Any[int](), match.Any[string](), match.Any[[]any]())
 
 		args := []any{"user"}
 		l.Log(1, "login", args...)
@@ -346,7 +347,7 @@ func TestGeneratedSpies(t *testing.T) {
 	t.Run("fail once, then the real implementation", func(t *testing.T) {
 		errDown := errors.New("down")
 		s := NewSpyStream(t, stream{})
-		s.When().ReadMatching(mock.Any[context.Context](), mock.Any[[]byte]()).Return(0, errDown).Once()
+		s.When().ReadMatching(match.Any[context.Context](), match.Any[[]byte]()).Return(0, errDown).Once()
 
 		buf := make([]byte, 4)
 		if _, err := s.Read(context.Background(), buf); !errors.Is(err, errDown) {
@@ -364,8 +365,8 @@ func TestGeneratedSpies(t *testing.T) {
 		dclock.Test(t, func(t *testing.T) {
 			s := NewSpyStream(t, stream{})
 			s.When().ReadMatching(
-				mock.Any[context.Context](),
-				mock.Any[[]byte](),
+				match.Any[context.Context](),
+				match.Any[[]byte](),
 			).Return(
 				5,
 				nil,
@@ -399,7 +400,7 @@ func TestGeneratedSpies(t *testing.T) {
 func TestForeignInterfaceMocks(t *testing.T) {
 	t.Run("http.RoundTripper", func(t *testing.T) {
 		rt := NewMockRoundTripper(t)
-		rt.When().RoundTripMatching(mock.Any[*http.Request]()).Return(&http.Response{
+		rt.When().RoundTripMatching(match.Any[*http.Request]()).Return(&http.Response{
 			StatusCode: http.StatusTeapot,
 			Body:       io.NopCloser(strings.NewReader("short and stout")),
 		}, nil)
@@ -450,7 +451,7 @@ func TestForeignInterfaceMocks(t *testing.T) {
 		type client struct{ Transport http.RoundTripper }
 		c := mock.Inject[client](t)
 		rt := mock.Get[*MockRoundTripper](t, c.Transport)
-		rt.When().RoundTripMatching(mock.Any[*http.Request]()).Return(nil, errors.New("offline"))
+		rt.When().RoundTripMatching(match.Any[*http.Request]()).Return(nil, errors.New("offline"))
 		if _, err := c.Transport.RoundTrip(&http.Request{}); err == nil {
 			t.Error("want the stubbed error")
 		}

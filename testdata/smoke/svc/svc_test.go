@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lucian-augusto/doppel/clock"
+	"github.com/lucian-augusto/doppel/match"
 	"github.com/lucian-augusto/doppel/mock"
 )
 
@@ -19,11 +20,11 @@ func TestFetchWithInjectedMocks(t *testing.T) {
 	tr := mock.Get[*MockTransport](t, c.Transport)
 	repo := mock.Get[*MockRepo[string, int]](t, c.Repo)
 
-	tr.When().RoundTripMatching(mock.Any[*http.Request]()).
+	tr.When().RoundTripMatching(match.Any[*http.Request]()).
 		Return(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil)
-	repo.When().GetMatching(mock.Any[context.Context](), mock.Eq("u")).Return(41, true, nil)
+	repo.When().GetMatching(match.Any[context.Context](), match.Eq("u")).Return(41, true, nil)
 	saved := mock.Captor[int]()
-	repo.When().PutMatching(mock.Any[context.Context](), mock.Eq("u"), saved).Return(nil)
+	repo.When().PutMatching(match.Any[context.Context](), match.Eq("u"), saved).Return(nil)
 
 	n, err := c.Fetch(t.Context(), "u")
 	if n != 42 || err != nil || saved.Last() != 42 || c.Timeout != time.Second {
@@ -49,8 +50,8 @@ func TestEmbeddedAndOddSignatures(t *testing.T) {
 	b.When().Publish("t", []byte("a"), []byte("b")).Return(2, nil)
 	b.When().Publish("t").Return(0, nil)
 	ch := make(chan []byte)
-	b.When().SubscribeMatching(mock.Any[context.Context](), mock.Eq("t")).Return(ch, func() {}, nil)
-	b.When().OnErrorMatching(mock.Any[func(error)]())
+	b.When().SubscribeMatching(match.Any[context.Context](), match.Eq("t")).Return(ch, func() {}, nil)
+	b.When().OnErrorMatching(match.Any[func(error)]())
 	b.When().Ping().Times(2)
 	if n, _ := b.Publish("t", []byte("a"), []byte("b")); n != 2 {
 		t.Error(n)
@@ -70,7 +71,7 @@ func TestEmbeddedAndOddSignatures(t *testing.T) {
 func TestDelayUnderClock(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		repo := NewMockRepo[string, int](t)
-		repo.When().GetMatching(mock.Any[context.Context](), mock.Eq("slow")).Return(1, true, nil).Delay(time.Hour)
+		repo.When().GetMatching(match.Any[context.Context](), match.Eq("slow")).Return(1, true, nil).Delay(time.Hour)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		start := time.Now()
@@ -87,7 +88,7 @@ func TestForeignInterfaceMock(t *testing.T) {
 	type client struct{ RT http.RoundTripper }
 	c := mock.Inject[client](t)
 	rt := mock.Get[*MockRoundTripper](t, c.RT)
-	rt.When().RoundTripMatching(mock.Any[*http.Request]()).
+	rt.When().RoundTripMatching(match.Any[*http.Request]()).
 		Return(&http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil)
 
 	resp, err := (&http.Client{Transport: c.RT}).Get("http://example.invalid/")
@@ -98,5 +99,5 @@ func TestForeignInterfaceMock(t *testing.T) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("status = %d, want 204", resp.StatusCode)
 	}
-	rt.Verify().RoundTripMatching(mock.That("GET", func(r *http.Request) bool { return r.Method == "GET" })).Once()
+	rt.Verify().RoundTripMatching(match.That("GET", func(r *http.Request) bool { return r.Method == "GET" })).Once()
 }

@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"github.com/lucian-augusto/doppel/match"
+
 	"context"
 	"errors"
 	"fmt"
@@ -127,7 +129,7 @@ func ret(s string, err error) greetRets { return greetRets{s, err} }
 func TestStubReturnsAnswer(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(Eq("bob"), Eq(1)).Return(ret("hi bob", nil))
+	g.on(match.Eq("bob"), match.Eq(1)).Return(ret("hi bob", nil))
 
 	got, err := g.Greet("bob", 1)
 	ft.finish()
@@ -141,7 +143,7 @@ func TestStubReturnsAnswer(t *testing.T) {
 func TestStubWithoutAnswerReturnsZeroValues(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(Any[string](), Any[int]())
+	g.on(match.Any[string](), match.Any[int]())
 
 	got, err := g.Greet("x", 0)
 	ft.finish()
@@ -155,8 +157,8 @@ func TestStubWithoutAnswerReturnsZeroValues(t *testing.T) {
 func TestUnexpectedCallReportsClosestStub(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(Eq("bob"), Eq(1)).AnyTimes()
-	g.on(Eq("alice"), Eq(2)).AnyTimes()
+	g.on(match.Eq("bob"), match.Eq(1)).AnyTimes()
+	g.on(match.Eq("alice"), match.Eq(2)).AnyTimes()
 
 	_, _ = g.Greet("alice", 3)
 	ft.finish()
@@ -181,8 +183,8 @@ func TestUnexpectedCallWithNoStubs(t *testing.T) {
 func TestMissingCallReportedAtCleanup(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(Eq("bob"), Any[int]()).Return(ret("hi", nil))
-	g.on(Eq("alice"), Any[int]()).AnyTimes()
+	g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil))
+	g.on(match.Eq("alice"), match.Any[int]()).AnyTimes()
 
 	_, _ = g.Greet("alice", 1)
 	if errs := ft.errors(); len(errs) != 0 {
@@ -200,8 +202,8 @@ func TestSequentialStubs(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
 	boom := errors.New("boom")
-	g.on(Any[string](), Any[int]()).Return(ret("", boom)).Times(2)
-	g.on(Any[string](), Any[int]()).Return(ret("ok", nil)).Once()
+	g.on(match.Any[string](), match.Any[int]()).Return(ret("", boom)).Times(2)
+	g.on(match.Any[string](), match.Any[int]()).Return(ret("ok", nil)).Once()
 
 	var got []string
 	for range 3 {
@@ -221,7 +223,7 @@ func TestSequentialStubs(t *testing.T) {
 func TestLenientMock(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.on(Eq("unused"), Any[int]()).Return(ret("never", nil))
+	g.on(match.Eq("unused"), match.Any[int]()).Return(ret("never", nil))
 
 	got, err := g.Greet("bob", 1)
 	ft.finish()
@@ -235,7 +237,7 @@ func TestLenientMock(t *testing.T) {
 func TestLenientMockStillEnforcesExplicitTimes(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.on(Eq("bob"), Any[int]()).Once()
+	g.on(match.Eq("bob"), match.Any[int]()).Once()
 	ft.finish()
 
 	wantError(t, ft, "want exactly 1 call, got 0")
@@ -244,7 +246,7 @@ func TestLenientMockStillEnforcesExplicitTimes(t *testing.T) {
 func TestDoReceivesArguments(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(Any[string](), Any[int]()).Do(func(a greetArgs) greetRets {
+	g.on(match.Any[string](), match.Any[int]()).Do(func(a greetArgs) greetRets {
 		return ret(strings.Repeat(a.Name, a.Times), nil)
 	})
 
@@ -261,8 +263,8 @@ func TestCaptorRecordsOnlyAnsweredCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
 	names := Captor[string]()
-	g.on(names, Eq(1)).AnyTimes()
-	g.on(Any[string](), Eq(2)).AnyTimes()
+	g.on(names, match.Eq(1)).AnyTimes()
+	g.on(match.Any[string](), match.Eq(2)).AnyTimes()
 
 	_, _ = g.Greet("a", 1)
 	_, _ = g.Greet("b", 2) // answered by the second stub: not captured
@@ -284,14 +286,14 @@ func TestVerifyTimes(t *testing.T) {
 	_, _ = g.Greet("bob", 1)
 	_, _ = g.Greet("bob", 2)
 
-	g.verify(Eq("bob"), Any[int]()).Times(2)
-	g.verify(Eq("alice"), Any[int]()).Never()
-	g.verify(Any[string](), Eq(1)).Once()
-	g.verify(Any[string](), Any[int]()).AtLeast(1)
-	g.verify(Any[string](), Any[int]()).AtMost(2)
+	g.verify(match.Eq("bob"), match.Any[int]()).Times(2)
+	g.verify(match.Eq("alice"), match.Any[int]()).Never()
+	g.verify(match.Any[string](), match.Eq(1)).Once()
+	g.verify(match.Any[string](), match.Any[int]()).AtLeast(1)
+	g.verify(match.Any[string](), match.Any[int]()).AtMost(2)
 	wantNoErrors(t, ft)
 
-	g.verify(Eq("bob"), Any[int]()).Once()
+	g.verify(match.Eq("bob"), match.Any[int]()).Once()
 	ft.finish()
 	wantError(t, ft,
 		`verification failed for MockGreeter.Greet("bob", Any[int])`,
@@ -304,8 +306,8 @@ func TestUnfinishedVerifyDefaultsToAtLeastOnce(t *testing.T) {
 	g := newGreeter(ft, Lenient())
 	_, _ = g.Greet("bob", 1)
 
-	g.verify(Eq("bob"), Any[int]())   // satisfied
-	g.verify(Eq("alice"), Any[int]()) // not satisfied
+	g.verify(match.Eq("bob"), match.Any[int]())   // satisfied
+	g.verify(match.Eq("alice"), match.Any[int]()) // not satisfied
 	ft.finish()
 
 	wantError(t, ft, `verification failed for MockGreeter.Greet("alice", Any[int])`, "defaults to at least once")
@@ -319,13 +321,13 @@ func TestInOrder(t *testing.T) {
 	_, _ = g.Greet("second", 1)
 
 	InOrder(ft,
-		g.verify(Eq("first"), Any[int]()),
-		g.verify(Eq("second"), Any[int]()))
+		g.verify(match.Eq("first"), match.Any[int]()),
+		g.verify(match.Eq("second"), match.Any[int]()))
 	wantNoErrors(t, ft)
 
 	InOrder(ft,
-		g.verify(Eq("second"), Any[int]()),
-		g.verify(Eq("first"), Any[int]()))
+		g.verify(match.Eq("second"), match.Any[int]()),
+		g.verify(match.Eq("first"), match.Any[int]()))
 	ft.finish()
 	wantError(t, ft, "calls out of order", `step 2 (MockGreeter.Greet("first", Any[int])) was not called after step 1`)
 }
@@ -336,7 +338,7 @@ func TestInOrderAcrossMocks(t *testing.T) {
 	_, _ = b.Greet("b", 1)
 	_, _ = a.Greet("a", 1)
 
-	InOrder(ft, b.verify(Any[string](), Any[int]()), a.verify(Any[string](), Any[int]()))
+	InOrder(ft, b.verify(match.Any[string](), match.Any[int]()), a.verify(match.Any[string](), match.Any[int]()))
 	ft.finish()
 	wantNoErrors(t, ft)
 }
@@ -358,7 +360,7 @@ func TestMatchers(t *testing.T) {
 		A []int
 		B map[string]int
 	}
-	nonEmpty := That("non-empty", func(s string) bool { return s != "" })
+	nonEmpty := match.That("non-empty", func(s string) bool { return s != "" })
 
 	tests := []struct {
 		name string
@@ -369,21 +371,21 @@ func TestMatchers(t *testing.T) {
 	}{
 		{
 			"Eq deep equal",
-			Eq(pair{[]int{1}, map[string]int{"x": 1}}).Matches(pair{[]int{1}, map[string]int{"x": 1}}),
+			match.Eq(pair{[]int{1}, map[string]int{"x": 1}}).Matches(pair{[]int{1}, map[string]int{"x": 1}}),
 			true,
 			"",
 			"",
 		},
-		{"Eq differs", Eq(pair{A: []int{1}}).Matches(pair{A: []int{2}}), false, "", ""},
-		{"Any", Any[int]().Matches(42), true, Any[int]().String(), "Any[int]"},
+		{"Eq differs", match.Eq(pair{A: []int{1}}).Matches(pair{A: []int{2}}), false, "", ""},
+		{"Any", match.Any[int]().Matches(42), true, match.Any[int]().String(), "Any[int]"},
 		{"That true", nonEmpty.Matches("x"), true, nonEmpty.String(), `That("non-empty")`},
 		{"That false", nonEmpty.Matches(""), false, "", ""},
-		{"Not", Not(Eq(1)).Matches(2), true, Not(Eq(1)).String(), "Not(1)"},
-		{"Eq string desc", true, true, Eq("o-1").String(), `"o-1"`},
-		{"Eq error desc", true, true, Eq(errors.New("x")).String(), `error("x")`},
-		{"Eq nil error", ArgOf(Eq[error](nil)).matchAny(nil), true, "", ""},
+		{"Not", match.Not(match.Eq(1)).Matches(2), true, match.Not(match.Eq(1)).String(), "Not(1)"},
+		{"Eq string desc", true, true, match.Eq("o-1").String(), `"o-1"`},
+		{"Eq error desc", true, true, match.Eq(errors.New("x")).String(), `error("x")`},
+		{"Eq nil error", ArgOf(match.Eq[error](nil)).matchAny(nil), true, "", ""},
 		{"Captor desc", true, true, Captor[string]().String(), "Captor[string]"},
-		{"wrong type never matches", ArgOf(Any[int]()).matchAny("x"), false, "", ""},
+		{"wrong type never matches", ArgOf(match.Any[int]()).matchAny("x"), false, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -412,7 +414,7 @@ func TestConcurrentCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
 	names := Captor[string]()
-	g.on(names, Any[int]()).Return(ret("ok", nil)).Times(100)
+	g.on(names, match.Any[int]()).Return(ret("ok", nil)).Times(100)
 
 	var wg sync.WaitGroup
 	for i := range 100 {

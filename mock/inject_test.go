@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"github.com/lucian-augusto/doppel/match"
+
 	"context"
 	"errors"
 	"fmt"
@@ -88,7 +90,7 @@ func TestGet(t *testing.T) {
 	ft := runFake(func(ft *fakeT) {
 		svc := Inject[service](ft, Lenient())
 		g := Get[*greeter](ft, svc.Greeter)
-		g.on(Eq("bob"), Any[int]()).Return(ret("hi", nil))
+		g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil))
 		if got, _ := svc.Greeter.Greet("bob", 1); got != "hi" {
 			ft.Errorf("Greet = %q", got)
 		}
@@ -272,6 +274,6 @@ func TestRegisterSamePairAgain(t *testing.T) {
 	if _, ok := svc.Greeter.(*greeter); !ok {
 		t.Errorf("Greeter = %T, want *greeter", svc.Greeter)
 	}
-	svc.Greeter.(*greeter).on(Any[string](), Any[int]()).AnyTimes()
-	svc.backup.(*greeter).on(Any[string](), Any[int]()).AnyTimes()
+	svc.Greeter.(*greeter).on(match.Any[string](), match.Any[int]()).AnyTimes()
+	svc.backup.(*greeter).on(match.Any[string](), match.Any[int]()).AnyTimes()
 }

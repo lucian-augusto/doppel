@@ -73,7 +73,7 @@ func TestCheckout(t *testing.T) {
 	pay := NewMockPaymentGateway(t)
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100}, nil)
-	pay.When().ChargeMatching(mock.Eq("o-1"), mock.Any[int]()).Return(nil)
+	pay.When().ChargeMatching(match.Eq("o-1"), match.Any[int]()).Return(nil)
 	saved := mock.Captor[Order]()
 	repo.When().SaveMatching(saved).Return(nil)
 
@@ -93,7 +93,7 @@ What changed:
   gomock and testify, arguments are `any`, so mistakes show up when the test runs.
 - **A method has two stub forms.** The exact form, `Find("o-1")`, takes values. The
   `Matching` form, `ChargeMatching(...)`, takes one matcher per argument. Once one
-  argument needs a matcher, all of them do, so values are wrapped in `mock.Eq`.
+  argument needs a matcher, all of them do, so values are wrapped in `match.Eq`.
 - **Captors replace most predicate matchers.** Instead of checking the saved order inside
   a `Cond` or `MatchedBy` function, the test captures it and asserts on it with ordinary
   Go code, which gives better failure messages.
@@ -105,9 +105,9 @@ What changed:
 |---|---|---|---|
 | Create | `NewMockX(gomock.NewController(t))` | `NewMockX(t)` | `NewMockX(t)` |
 | Stub with values | `m.EXPECT().Find("o-1").Return(o, nil)` | `m.EXPECT().Find("o-1").Return(o, nil)` | `m.When().Find("o-1").Return(o, nil)` |
-| Any value | `gomock.Any()` | `mock.Anything` | `mock.Any[T]()`, in the `Matching` form |
-| Custom condition | `gomock.Cond(fn)` | `mock.MatchedBy(fn)` | `mock.That("desc", fn)` |
-| Built-in matchers | `gomock.Eq`, `gomock.Not`, `gomock.Nil`, `gomock.Len`... | `mock.AnythingOfType`... | `Eq`, `Not`, `HasPrefix`, `GreaterThan`, `Between`, `HasLength`, `Contains`, `ErrorIs`, `And`, `Or`... |
+| Any value | `gomock.Any()` | `mock.Anything` | `match.Any[T]()`, in the `Matching` form |
+| Custom condition | `gomock.Cond(fn)` | `mock.MatchedBy(fn)` | `match.That("desc", fn)` |
+| Built-in matchers | `gomock.Eq`, `gomock.Not`, `gomock.Nil`, `gomock.Len`... | `mock.AnythingOfType`... | package `match`: `Eq`, `Same`, `Not`, `HasPrefix`, `GreaterThan`, `Between`, `HasLength`, `Contains`, `ErrorIs`, `And`, `Or`... |
 | Answer from the arguments | `.DoAndReturn(fn)` | `.RunAndReturn(fn)` | `.Do(fn)`, typed |
 | Call counts | `.Times(n)`, `.AnyTimes()`, `.MinTimes(n)`, `.MaxTimes(n)` | `.Times(n)`, `.Once()`, `.Maybe()` | `.Times(n)`, `.Once()`, `.AnyTimes()` |
 | Check calls afterwards | not built in | `m.AssertCalled(t, "Save", o)` | `m.Verify().Save(o).Once()`, `.Never()`, `.AtLeast(n)`... |
@@ -155,7 +155,7 @@ Mockito-style:
 ```go
 err := NewCheckout(repo, pay).Pay("o-2") // o-2 is already paid
 repo.Verify().Find("o-2").Once()
-pay.Verify().ChargeMatching(mock.Any[string](), mock.Any[int]()).Never()
+pay.Verify().ChargeMatching(match.Any[string](), match.Any[int]()).Never()
 ```
 
 ### Context parameters need the `Matching` form
@@ -165,7 +165,7 @@ value, which rarely matches the context the code under test derives. As with
 `gomock.Any()` and `mock.Anything`, you usually write "any context":
 
 ```go
-repo.When().FindMatching(mock.Any[context.Context](), mock.Eq("o-1")).Return(order, nil)
+repo.When().FindMatching(match.Any[context.Context](), match.Eq("o-1")).Return(order, nil)
 ```
 
 A shorter form is being discussed in

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/lucian-augusto/doppel/match"
 	"github.com/lucian-augusto/doppel/mock"
 )
 
@@ -18,7 +19,7 @@ func TestInject_Checkout(t *testing.T) {
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100}, nil)
 	pay.When().Charge(Payment{OrderID: "o-1", Amount: 100}).Return(nil)
-	repo.When().SaveMatching(mock.Any[Order]()).Return(nil)
+	repo.When().SaveMatching(match.Any[Order]()).Return(nil)
 
 	if err := svc.Run("o-1"); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -64,10 +65,10 @@ func TestConstruct_Refunds(t *testing.T) {
 	pay := mock.Get[*MockPaymentGateway](t, mocks)
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100, Status: StatusPaid}, nil)
-	pay.When().RefundMatching(mock.Any[Payment]()).Return(errors.New("gateway down"))
+	pay.When().RefundMatching(match.Any[Payment]()).Return(errors.New("gateway down"))
 
 	if err := svc.Refund("o-1"); err == nil {
 		t.Fatal("Refund succeeded, want the gateway error")
 	}
-	repo.Verify().SaveMatching(mock.Any[Order]()).Never()
+	repo.Verify().SaveMatching(match.Any[Order]()).Never()
 }

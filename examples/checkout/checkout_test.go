@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lucian-augusto/doppel/match"
 	"github.com/lucian-augusto/doppel/mock"
 )
 
@@ -29,9 +30,9 @@ func TestRun_SavesOrderAsPaid(t *testing.T) {
 	repo := NewMockOrderRepo(t)
 	pay := NewMockPaymentGateway(t)
 
-	repo.When().FindMatching(mock.That("non-empty", func(id string) bool { return id != "" })).
+	repo.When().FindMatching(match.That("non-empty", func(id string) bool { return id != "" })).
 		Return(Order{ID: "o-1", Total: 100}, nil)
-	pay.When().ChargeMatching(mock.Any[Payment]()).Return(nil)
+	pay.When().ChargeMatching(match.Any[Payment]()).Return(nil)
 	saved := mock.Captor[Order]()
 	repo.When().SaveMatching(saved).Return(nil)
 
@@ -53,9 +54,9 @@ func TestRun_RetriesTransientChargeFailures(t *testing.T) {
 	pay := NewMockPaymentGateway(t)
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100}, nil)
-	pay.When().ChargeMatching(mock.Any[Payment]()).Return(ErrTransient).Times(2)
-	pay.When().ChargeMatching(mock.Any[Payment]()).Return(nil).Once()
-	repo.When().SaveMatching(mock.Any[Order]()).Return(nil)
+	pay.When().ChargeMatching(match.Any[Payment]()).Return(ErrTransient).Times(2)
+	pay.When().ChargeMatching(match.Any[Payment]()).Return(nil).Once()
+	repo.When().SaveMatching(match.Any[Order]()).Return(nil)
 
 	if err := (Checkout{Repo: repo, Pay: pay}).Run("o-1"); err != nil {
 		t.Fatalf("Run: %v", err)
@@ -67,7 +68,7 @@ func TestRun_GivesUpAfterThreeTransientFailures(t *testing.T) {
 	pay := NewMockPaymentGateway(t)
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100}, nil)
-	pay.When().ChargeMatching(mock.Any[Payment]()).Return(ErrTransient).Times(3)
+	pay.When().ChargeMatching(match.Any[Payment]()).Return(ErrTransient).Times(3)
 	// Save is not stubbed: the strict mock fails the test if it is called.
 
 	err := (Checkout{Repo: repo, Pay: pay}).Run("o-1")
@@ -81,11 +82,11 @@ func TestRun_DynamicAnswer(t *testing.T) {
 	repo := NewMockOrderRepo(t)
 	pay := NewMockPaymentGateway(t)
 
-	repo.When().FindMatching(mock.That("starts with o-", func(id string) bool { return strings.HasPrefix(id, "o-") })).
+	repo.When().FindMatching(match.That("starts with o-", func(id string) bool { return strings.HasPrefix(id, "o-") })).
 		Do(func(orderID string) (Order, error) { return Order{ID: orderID, Total: 50}, nil }).
 		AnyTimes()
-	pay.When().ChargeMatching(mock.Any[Payment]()).AnyTimes()
-	repo.When().SaveMatching(mock.Any[Order]()).AnyTimes()
+	pay.When().ChargeMatching(match.Any[Payment]()).AnyTimes()
+	repo.When().SaveMatching(match.Any[Order]()).AnyTimes()
 
 	svc := Checkout{Repo: repo, Pay: pay}
 	for _, id := range []string{"o-1", "o-2", "o-3"} {
@@ -115,8 +116,8 @@ func TestRun_AlreadyPaidOrderIsNotChargedAgain(t *testing.T) {
 		t.Fatalf("Run error = %v, want ErrAlreadyPaid", err)
 	}
 
-	pay.Verify().ChargeMatching(mock.Any[Payment]()).Never()
-	repo.Verify().SaveMatching(mock.Any[Order]()).Never()
+	pay.Verify().ChargeMatching(match.Any[Payment]()).Never()
+	repo.Verify().SaveMatching(match.Any[Order]()).Never()
 }
 
 // Example 4b: call order across mocks, and typed access to recorded calls.
@@ -133,7 +134,7 @@ func TestRun_CallsHappenInOrder(t *testing.T) {
 	mock.InOrder(t,
 		repo.Verify().Find("o-1"),
 		pay.Verify().Charge(Payment{OrderID: "o-1", Amount: 100}),
-		repo.Verify().SaveMatching(mock.That("paid", func(o Order) bool { return o.Status == StatusPaid })),
+		repo.Verify().SaveMatching(match.That("paid", func(o Order) bool { return o.Status == StatusPaid })),
 	)
 
 	if calls := repo.Calls().Find(); len(calls) != 1 || calls[0].OrderID != "o-1" {
