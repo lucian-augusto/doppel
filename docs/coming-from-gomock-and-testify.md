@@ -98,6 +98,9 @@ What changed:
   a `Cond` or `MatchedBy` function, the test captures it and asserts on it with ordinary
   Go code, which gives better failure messages.
 - **No controller.** Mocks take the test's `t` and check themselves when the test ends.
+  In a table test, create them inside `t.Run`, and every case gets fresh mocks,
+  checked at its end. See
+  [Table tests and fresh mocks per case](../README.md#table-tests-and-fresh-mocks-per-case).
 
 ## Quick reference
 
