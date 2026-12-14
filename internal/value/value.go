@@ -24,7 +24,7 @@ func Format(v any) string {
 	case context.Context:
 		return "context.Context"
 	case error:
-		return fmt.Sprintf("error(%q)", x.Error())
+		return formatError(x)
 	case string:
 		return strconv.Quote(x)
 	}
@@ -32,6 +32,24 @@ func Format(v any) string {
 		return fmt.Sprintf("(%T)(%p)", v, v)
 	}
 	return fmt.Sprintf("%#v", v)
+}
+
+// formatError describes err without letting its Error method crash the
+// failure message: it isn't called on a nil map, slice, func or channel,
+// which would usually panic, and a panic is reported instead.
+func formatError(err error) (s string) {
+	switch rv := reflect.ValueOf(err); rv.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		if rv.IsNil() {
+			return fmt.Sprintf("(%T)(nil)", err)
+		}
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			s = fmt.Sprintf("%T(<Error panicked: %v>)", err, r)
+		}
+	}()
+	return fmt.Sprintf("error(%q)", err.Error())
 }
 
 // Equal reports whether a and b hold the same value. It compares like

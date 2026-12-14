@@ -160,6 +160,19 @@ type panicky struct{ msg string }
 
 func (p *panicky) Error() string { return p.msg }
 
+// Errors of kinds that can be nil, whose Error methods panic when they are.
+type (
+	multiErr []error
+	mapErr   map[string]error
+	funcErr  func() string
+	chanErr  chan error
+)
+
+func (m multiErr) Error() string { return m[0].Error() }
+func (m mapErr) Error() string   { return m["first"].Error() }
+func (f funcErr) Error() string  { return f() }
+func (c chanErr) Error() string  { return (<-c).Error() }
+
 func TestFormat(t *testing.T) {
 	var p *int
 	tests := []struct {
@@ -171,6 +184,12 @@ func TestFormat(t *testing.T) {
 		{errors.New("boom"), `error("boom")`},
 		{p, "(*int)(nil)"},
 		{(*panicky)(nil), "(*value.panicky)(nil)"}, // an error method would panic
+		{multiErr(nil), "(value.multiErr)(nil)"},
+		{mapErr(nil), "(value.mapErr)(nil)"},
+		{funcErr(nil), "(value.funcErr)(nil)"},
+		{chanErr(nil), "(value.chanErr)(nil)"},
+		{multiErr{}, "value.multiErr(<Error panicked: runtime error: index out of range [0] with length 0>)"},
+		{[]int(nil), "[]int(nil)"}, // not an error: unchanged
 		{[]int{1}, "[]int{1}"},
 	}
 	for _, tt := range tests {

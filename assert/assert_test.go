@@ -46,6 +46,11 @@ type myErr struct{ msg string }
 
 func (e *myErr) Error() string { return e.msg }
 
+// multiErr's Error panics when it is nil, like most slice errors.
+type multiErr []error
+
+func (m multiErr) Error() string { return m[0].Error() }
+
 // wrapErr's methods panic on a nil receiver, as most do.
 type wrapErr struct{ inner error }
 
@@ -65,6 +70,7 @@ func TestAssertions(t *testing.T) {
 	wrapped := fmt.Errorf("load o-1: %w", errNotFound)
 	var nilErr *myErr
 	var nilWrap *wrapErr
+	var nilMulti error = multiErr(nil)
 	var nilPtr *server
 	var nilMap map[string]int
 
@@ -199,6 +205,16 @@ func TestAssertions(t *testing.T) {
 			"ErrorAs with an error holding a nil pointer",
 			func(t testing.TB) { _ = ErrorAs[*myErr](t, nilErr) },
 			"assert.ErrorAs: actual error holding (*assert.myErr)(nil): " + holdsNilNote,
+		},
+		{
+			"NoError with an error holding a nil slice",
+			func(t testing.TB) { NoError(t, nilMulti) },
+			"assert.NoError: actual error holding (assert.multiErr)(nil): " + holdsNilNote,
+		},
+		{
+			"ErrorContains with an error holding a nil slice",
+			func(t testing.TB) { ErrorContains(t, nilMulti, "x") },
+			"assert.ErrorContains: actual error holding (assert.multiErr)(nil): " + holdsNilNote,
 		},
 		{"That", func(t testing.TB) { That(t, "eu-west-1", match.HasPrefix("eu-")) }, ""},
 		{
