@@ -168,11 +168,7 @@ func NotZero[T any](t testing.TB, actual T) {
 // NoError checks that err is nil.
 func NoError(t testing.TB, err error) {
 	t.Helper()
-	switch nilness(err) {
-	case isNil:
-	case holdsNil:
-		fail(t, "NoError", fmt.Sprintf("actual error holding %s: %s", value.Format(any(err)), holdsNilNote))
-	default:
+	if err != nil && !holdingNil(t, "NoError", err) {
 		fail(t, "NoError", "actual "+value.Format(err))
 	}
 }
@@ -186,9 +182,12 @@ func Error(t testing.TB, err error) {
 }
 
 // ErrorIs checks that errors.Is(err, target) is true: err is target, or
-// wraps it.
+// wraps it. An error holding a nil pointer fails, with an explanation.
 func ErrorIs(t testing.TB, err, target error) {
 	t.Helper()
+	if holdingNil(t, "ErrorIs", err) {
+		return
+	}
 	if !errors.Is(err, target) {
 		fail(t, "ErrorIs", fmt.Sprintf("actual %s, expected %s or an error wrapping it",
 			value.Format(err), value.Format(target)))
@@ -196,8 +195,12 @@ func ErrorIs(t testing.TB, err, target error) {
 }
 
 // ErrorContains checks that err is not nil and its message contains substr.
+// An error holding a nil pointer fails, with an explanation.
 func ErrorContains(t testing.TB, err error, substr string) {
 	t.Helper()
+	if holdingNil(t, "ErrorContains", err) {
+		return
+	}
 	if err == nil || !strings.Contains(err.Error(), substr) {
 		fail(t, "ErrorContains", fmt.Sprintf("actual %s, expected an error containing %q", value.Format(err), substr))
 	}
@@ -208,8 +211,15 @@ func ErrorContains(t testing.TB, err error, substr string) {
 //
 //	notFound := assert.ErrorAs[*NotFoundError](t, err)
 //	assert.Equal(t, notFound.ID, "o-1")
+//
+// An error holding a nil pointer fails, with an explanation, though
+// errors.AsType would return the nil pointer.
 func ErrorAs[E error](t testing.TB, err error) E {
 	t.Helper()
+	if holdingNil(t, "ErrorAs", err) {
+		var zero E
+		return zero
+	}
 	e, ok := errors.AsType[E](err)
 	if !ok {
 		fail(t, "ErrorAs", fmt.Sprintf("actual %s, expected an error of type %s or an error wrapping one",
@@ -263,6 +273,18 @@ func nilness[T any](v T) nilState {
 	default:
 		return neverNil
 	}
+}
+
+// holdingNil fails the assertion and returns true if err is an interface
+// holding a nil pointer, which is not nil, and whose methods, such as Error
+// and Unwrap, usually panic.
+func holdingNil(t testing.TB, assertion string, err error) bool {
+	t.Helper()
+	if nilness(err) != holdsNil {
+		return false
+	}
+	fail(t, assertion, fmt.Sprintf("actual error holding %s: %s", value.Format(any(err)), holdsNilNote))
+	return true
 }
 
 func canBeNil(k reflect.Kind) bool {

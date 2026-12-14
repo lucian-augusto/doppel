@@ -45,6 +45,12 @@ type myErr struct{ msg string }
 
 func (e *myErr) Error() string { return e.msg }
 
+// wrapErr's methods panic on a nil receiver, as most do.
+type wrapErr struct{ inner error }
+
+func (e *wrapErr) Error() string { return "wrap: " + e.inner.Error() }
+func (e *wrapErr) Unwrap() error { return e.inner }
+
 type server struct {
 	Name  string
 	Ports []int
@@ -57,6 +63,7 @@ func TestAssertions(t *testing.T) {
 	errNotFound := errors.New("not found")
 	wrapped := fmt.Errorf("load o-1: %w", errNotFound)
 	var nilErr *myErr
+	var nilWrap *wrapErr
 	var nilPtr *server
 	var nilMap map[string]int
 
@@ -158,6 +165,21 @@ func TestAssertions(t *testing.T) {
 				"expected an error of type *fs.PathError or an error wrapping one",
 		},
 
+		{
+			"ErrorContains with an error holding a nil pointer",
+			func(t testing.TB) { ErrorContains(t, nilErr, "x") },
+			"assert.ErrorContains: actual error holding (*assert.myErr)(nil): " + holdsNilNote,
+		},
+		{
+			"ErrorIs with an error holding a nil pointer",
+			func(t testing.TB) { ErrorIs(t, nilWrap, errNotFound) },
+			"assert.ErrorIs: actual error holding (*assert.wrapErr)(nil): " + holdsNilNote,
+		},
+		{
+			"ErrorAs with an error holding a nil pointer",
+			func(t testing.TB) { _ = ErrorAs[*myErr](t, nilErr) },
+			"assert.ErrorAs: actual error holding (*assert.myErr)(nil): " + holdsNilNote,
+		},
 		{"That", func(t testing.TB) { That(t, "eu-west-1", match.HasPrefix("eu-")) }, ""},
 		{
 			"That fails",
