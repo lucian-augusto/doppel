@@ -13,8 +13,9 @@ import (
 	"github.com/lucian-augusto/doppel/match"
 )
 
-// fakeT records what an assertion reports. Fatal stops the assertion's
-// goroutine, as testing.T's does.
+// fakeT records what an assertion reports. Fatal stops the check, as
+// testing.T's does, by panicking with stopCheck, which run recovers: the
+// checks run on the test's goroutine, without a goroutine each.
 type fakeT struct {
 	testing.TB
 	msg     string
@@ -22,6 +23,9 @@ type fakeT struct {
 	failed  bool
 	helpers int
 }
+
+// stopCheck is what fakeT.Fatal panics with.
+type stopCheck struct{}
 
 func (f *fakeT) Helper() { f.helpers++ }
 
@@ -35,18 +39,20 @@ func (f *fakeT) Failed() bool { return f.failed }
 func (f *fakeT) Fatal(args ...any) {
 	f.failed = true
 	f.msg = fmt.Sprint(args...)
-	runtime.Goexit()
+	panic(stopCheck{})
 }
 
 // run runs check with a fakeT and returns it once check returns or stops.
-func run(check func(t testing.TB)) *fakeT {
-	f := &fakeT{}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		check(f)
+func run(check func(t testing.TB)) (f *fakeT) {
+	f = &fakeT{}
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(stopCheck); !ok {
+				panic(r)
+			}
+		}
 	}()
-	<-done
+	check(f)
 	return f
 }
 
