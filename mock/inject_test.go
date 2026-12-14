@@ -98,7 +98,7 @@ func TestGet(t *testing.T) {
 	wantNoErrors(t, ft)
 
 	ft = runFake(func(ft *fakeT) { Get[*greeter](ft, realGreeter{}) })
-	wantError(t, ft, "Get[*mock.greeter]: got mock.realGreeter, not a *mock.greeter")
+	wantError(t, ft, "Get[*mock.greeter]: actual mock.realGreeter, expected a *mock.greeter")
 }
 
 type handler struct{ g Greeter }
@@ -202,7 +202,7 @@ func TestConstructErrors(t *testing.T) {
 		{
 			"wrong result",
 			func(ft *fakeT) { Construct[string](ft, newCtorResult, Use(1)) },
-			"want a function returning string or (string, error)",
+			"expected a function returning string or (string, error)",
 		},
 		{
 			"missing parameter",
@@ -257,11 +257,11 @@ func TestGetNamesTheFieldToPass(t *testing.T) {
 		svc := Inject[service](ft)
 		Get[*greeter](ft, svc)
 	})
-	wantError(t, ft, "got *mock.service, not a *mock.greeter (pass the field that holds the mock: "+
+	wantError(t, ft, "actual *mock.service, expected a *mock.greeter (pass the field that holds the mock: "+
 		"mock.Get[*mock.greeter](t, x.Greeter))")
 
 	ft = runFake(func(ft *fakeT) { Get[*greeter](ft, realGreeter{}) })
-	wantError(t, ft, "got mock.realGreeter, not a *mock.greeter (was a mock injected there?)")
+	wantError(t, ft, "actual mock.realGreeter, expected a *mock.greeter (was a mock injected there?)")
 }
 
 // Registering the same mock for the same interface again, as two tests of

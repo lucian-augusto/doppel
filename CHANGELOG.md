@@ -7,6 +7,13 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Mock failure messages say "actual" and "expected"**, like package `assert`, in
+  that order: `arg 0 (orderID): actual "o-2", expected "o-1"`, `actual 0 calls,
+  expected exactly 1 call`, `expected order:`. Tests that compare doppel's messages
+  word for word need updating.
+
 ## [0.4.0] - 2026-12-14
 
 Requires Go 1.26 or newer.

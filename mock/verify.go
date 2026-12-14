@@ -68,9 +68,9 @@ func (v *Verification) markDone() bool {
 func (v *Verification) check(least, most int) {
 	v.t.Helper()
 	v.markDone()
-	if got := len(v.seqs); got < least || got > most {
-		v.t.Errorf("doppel: verification failed for %s\n    verified at %s\n    want %s, got %d%s",
-			v.desc, v.site, describeTimes(least, most), got, v.describeActual())
+	if n := len(v.seqs); n < least || n > most {
+		v.t.Errorf("doppel: verification failed for %s\n    verified at %s\n    actual %s, expected %s%s",
+			v.desc, v.site, pluralCalls(n), describeTimes(least, most), v.describeActual())
 	}
 }
 
@@ -83,7 +83,7 @@ func (v *Verification) finishDefault() {
 		v.t.Errorf(
 			"doppel: verification failed for %s\n"+
 				"    verified at %s (no Times/Once/Never: defaults to at least once)\n"+
-				"    want at least 1 call, got 0%s",
+				"    actual 0 calls, expected at least 1 call%s",
 			v.desc,
 			v.site,
 			v.describeActual(),
@@ -121,16 +121,16 @@ func InOrder(t testing.TB, vs ...*Verification) {
 			}
 		}
 		if !found {
-			var want strings.Builder
+			var expected strings.Builder
 			for j, w := range vs {
-				fmt.Fprintf(&want, "\n        %d. %s", j+1, w.desc)
+				fmt.Fprintf(&expected, "\n        %d. %s", j+1, w.desc)
 			}
 			reason := "was never called"
 			if len(v.seqs) > 0 {
 				reason = fmt.Sprintf("was not called after step %d", i)
 			}
-			t.Errorf("doppel: calls out of order\n    want order:%s\n    step %d (%s) %s",
-				want.String(), i+1, v.desc, reason)
+			t.Errorf("doppel: calls out of order\n    expected order:%s\n    step %d (%s) %s",
+				expected.String(), i+1, v.desc, reason)
 			return
 		}
 		last = next

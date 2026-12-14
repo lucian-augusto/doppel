@@ -148,4 +148,4 @@ func TestRun_CallsHappenInOrder(t *testing.T) {
 //	doppel: unexpected call to MockOrderRepo.Find("o-2")
 //	    called from checkout.go:51
 //	    closest stub (checkout_test.go:16): Find("o-1")
-//	        arg 0 (orderID): want "o-1", got "o-2"
+//	        arg 0 (orderID): actual "o-2", expected "o-1"
