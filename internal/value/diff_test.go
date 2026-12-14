@@ -266,3 +266,15 @@ func TestSharedArrays(t *testing.T) {
 		t.Error("Equal = false for two slices holding themselves")
 	}
 }
+
+func TestShort(t *testing.T) {
+	if got := Short([]int{1, 2}); got != "[]int{1, 2}" {
+		t.Errorf("Short = %s, want []int{1, 2}", got)
+	}
+	if got := Short(&server{Name: "a"}); !strings.HasPrefix(got, `&value.server{Name:"a"`) {
+		t.Errorf("Short = %s, want the value behind the pointer", got)
+	}
+	if got := []rune(Short(strings.Repeat("x", 500))); len(got) != maxShown+1 || got[len(got)-1] != '…' {
+		t.Errorf("Short of a long string = %s, want it cut", string(got))
+	}
+}

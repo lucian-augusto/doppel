@@ -221,6 +221,85 @@ func TestAssertions(t *testing.T) {
 			func(t testing.TB) { ErrorContains(t, nilMulti, "x") },
 			"assert.ErrorContains: actual error holding (assert.multiErr)(nil): " + holdsNilNote,
 		},
+		{"Len", func(t testing.TB) { Len(t, []int{1, 2}, 2) }, ""},
+		{"Len of a string", func(t testing.TB) { Len(t, "héllo", 6) }, ""}, // bytes, like len
+		{"Len of a map", func(t testing.TB) { Len(t, map[string]int{"a": 1}, 1) }, ""},
+		{
+			"Len fails",
+			func(t testing.TB) { Len(t, []int{1, 2, 3}, 2) },
+			"assert.Len: actual length 3, expected 2: []int{1, 2, 3}",
+		},
+		{"Len of an int", func(t testing.TB) { Len(t, 5, 1) }, "assert.Len: actual int, which has no length"},
+		{"Empty", func(t testing.TB) { Empty(t, "") }, ""},
+		{"Empty nil slice", func(t testing.TB) { Empty(t, []int(nil)) }, ""},
+		{
+			"Empty fails",
+			func(t testing.TB) { Empty(t, []string{"a"}) },
+			`assert.Empty: actual length 1, expected empty: []string{"a"}`,
+		},
+		{
+			"Empty of a struct",
+			func(t testing.TB) { Empty(t, server{}) },
+			"assert.Empty: actual assert.server, which has no length",
+		},
+		{"NotEmpty", func(t testing.TB) { NotEmpty(t, map[int]int{1: 1}) }, ""},
+		{"NotEmpty fails", func(t testing.TB) { NotEmpty(t, []int{}) }, "assert.NotEmpty: actual empty []int{}"},
+
+		{"Contains", func(t testing.TB) { Contains(t, []string{"a", "b"}, "b") }, ""},
+		{"Contains times", func(t testing.TB) { Contains(t, []time.Time{utc}, brt) }, ""},
+		{
+			"Contains fails",
+			func(t testing.TB) { Contains(t, []string{"a"}, "b") },
+			`assert.Contains: actual []string{"a"}, expected it to contain "b"`,
+		},
+		{"ContainsKey", func(t testing.TB) { ContainsKey(t, map[string]int{"a": 0}, "a") }, ""},
+		{
+			"ContainsKey fails",
+			func(t testing.TB) { ContainsKey(t, map[string]int{"a": 1}, "b") },
+			`assert.ContainsKey: actual map[string]int{"a":1}, expected a key "b"`,
+		},
+		{"ElementsMatch", func(t testing.TB) { ElementsMatch(t, []int{3, 1, 2, 1}, []int{1, 1, 2, 3}) }, ""},
+		{"ElementsMatch nil and empty", func(t testing.TB) { ElementsMatch(t, nil, []int{}) }, ""},
+		{"ElementsMatch times", func(t testing.TB) { ElementsMatch(t, []time.Time{utc}, []time.Time{brt}) }, ""},
+		{
+			"ElementsMatch fails",
+			func(t testing.TB) { ElementsMatch(t, []string{"a", "a", "d"}, []string{"a", "b", "c"}) },
+			"assert.ElementsMatch: elements differ\n" + `missing: "b", "c"` + "\n" + `unexpected: "a", "d"`,
+		},
+		{
+			"ElementsMatch limits the list",
+			func(t testing.TB) { ElementsMatch(t, nil, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}) },
+			"assert.ElementsMatch: elements differ\nmissing: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more",
+		},
+
+		{"Panics", func(t testing.TB) { Panics(t, func() { panic("boom") }) }, ""},
+		{"Panics with nil", func(t testing.TB) { Panics(t, func() { panic(nil) }) }, ""},
+		{"Panics fails", func(t testing.TB) { Panics(t, func() {}) }, "assert.Panics: actual no panic, expected one"},
+		{
+			"PanicsWith",
+			func(t testing.TB) { PanicsWith(t, func() { panic("empty input") }, match.ContainsSubstring("empty")) },
+			"",
+		},
+		{
+			"PanicsWith an error",
+			func(t testing.TB) { PanicsWith(t, func() { panic(wrapped) }, match.ErrorIs(errNotFound)) },
+			"",
+		},
+		{
+			"PanicsWith fails without a panic",
+			func(t testing.TB) { PanicsWith(t, func() {}, match.ContainsSubstring("x")) },
+			`assert.PanicsWith: actual no panic, expected one with ContainsSubstring("x")`,
+		},
+		{
+			"PanicsWith fails on the type",
+			func(t testing.TB) { PanicsWith(t, func() { panic(42) }, match.ContainsSubstring("x")) },
+			`assert.PanicsWith: actual panic with 42 (int), expected a string: ContainsSubstring("x")`,
+		},
+		{
+			"PanicsWith fails on the matcher",
+			func(t testing.TB) { PanicsWith(t, func() { panic("boom") }, match.ContainsSubstring("x")) },
+			`assert.PanicsWith: actual panic with "boom", expected ContainsSubstring("x")`,
+		},
 		{"That", func(t testing.TB) { That(t, "eu-west-1", match.HasPrefix("eu-")) }, ""},
 		{
 			"That fails",
@@ -273,5 +352,28 @@ func TestDifferencesWithoutPaths(t *testing.T) {
 		`expected assert.server{Name:"b", Ports:[]int(nil)}`
 	if got != want {
 		t.Errorf("differences =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestPanicsReturnsTheValue(t *testing.T) {
+	Equal(t, Panics(t, func() { panic("boom") }), any("boom"))
+}
+
+// A function that stops its goroutine with runtime.Goexit, as t.Fatal does,
+// didn't panic: Panics doesn't report it as a panic, and the goroutine still
+// stops.
+func TestPanicsLetsGoexitThrough(t *testing.T) {
+	reported, after := false, false
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f := &fakeT{}
+		defer func() { reported = f.failed }()
+		Panics(f, runtime.Goexit)
+		after = true
+	}()
+	<-done
+	if reported || after {
+		t.Errorf("reported = %v, ran after Panics = %v; want false, false", reported, after)
 	}
 }

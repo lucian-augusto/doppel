@@ -278,3 +278,7 @@ func describeTyped(v any) string {
 	}
 	return fmt.Sprintf("%s (%T)", describe(v), v)
 }
+
+// Short describes v on its own, as a Difference would, cut to maxShown
+// characters.
+func Short(v any) string { return cut([]rune(describe(v)), 0) }
