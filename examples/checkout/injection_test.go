@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/lucian-augusto/doppel/assert"
 	"github.com/lucian-augusto/doppel/match"
 	"github.com/lucian-augusto/doppel/mock"
 )
@@ -71,4 +72,29 @@ func TestConstruct_Refunds(t *testing.T) {
 		t.Fatal("Refund succeeded, want the gateway error")
 	}
 	repo.Verify().SaveMatching(match.Any[Order]()).Never()
+}
+
+// A table test: the @ParameterizedTest equivalent. Setup inside t.Run is the
+// @BeforeEach: every case gets fresh mocks, checked when the case ends.
+func TestSetup_RefundTable(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  Status
+		refunds bool
+		err     error
+	}{
+		{"paid order", StatusPaid, true, nil},
+		{"pending order", StatusPending, false, ErrNotPaid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel() // each case has its own mocks
+			f := mock.Setup[refundFixture](t, mock.Use(discard))
+			f.Repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100, Status: tc.status}, nil)
+			if tc.refunds {
+				f.Pay.When().Refund(Payment{OrderID: "o-1", Amount: 100}).Return(nil).Once()
+				f.Repo.When().SaveMatching(match.Any[Order]()).Return(nil).Once()
+			}
+			assert.ErrorIs(t, f.Svc.Refund("o-1"), tc.err)
+		}) // the case's stubs are checked here, and a failure names the case
+	}
 }

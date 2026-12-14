@@ -163,6 +163,46 @@ repo := mock.Get[*MockOrderRepo](t, svc.Repo)
 Generic mocks need an explicit instantiation:
 `mock.Register[Store[string, int]](NewMockStore[string, int])`.
 
+### Table tests and fresh mocks per case
+
+doppel has no `@BeforeEach` or `@ParameterizedTest`: Go's table tests already do
+both. Mocks belong to the `t` they're created with, so creating them inside
+`t.Run` gives every case its own, checked when that case ends:
+
+```go
+func TestRefund(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  Status
+		refunds bool
+		err     error
+	}{
+		{"paid order", StatusPaid, true, nil},
+		{"pending order", StatusPending, false, ErrNotPaid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()                // optional: each case has its own mocks
+			f := mock.Setup[fixture](t) // like @BeforeEach: new mocks, wired into f.Svc
+			f.Repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100, Status: tc.status}, nil)
+			if tc.refunds {
+				f.Pay.When().Refund(Payment{OrderID: "o-1", Amount: 100}).Return(nil).Once()
+				f.Repo.When().SaveMatching(match.Any[Order]()).Return(nil).Once()
+			}
+			assert.ErrorIs(t, f.Svc.Refund("o-1"), tc.err)
+		}) // the case's stubs are checked here, and a failure names the case
+	}
+}
+```
+
+The full test is in [`examples/checkout`](examples/checkout/injection_test.go).
+
+- **`@BeforeEach`:** create the fixture at the start of the case, as above.
+- **`@AfterEach`:** `t.Cleanup(func() { ... })` inside the case. Registered after
+  the fixture, it runs before the mocks' checks, since cleanups run last first.
+- **`@ParameterizedTest`:** the table. A case is a struct, so every parameter is typed.
+- **`@BeforeAll`:** create shared, read-only values before the loop. Don't share mocks
+  between cases: their stubs and checks belong to one case.
+
 ## Controlling time
 
 Inside `clock.Test` (built on `testing/synctest`) the time package itself is fake:
