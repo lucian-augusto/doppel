@@ -59,9 +59,16 @@ func Equal[T any](t testing.TB, actual, expected T) {
 		return
 	}
 	diffs, more := value.Diff(actual, expected, maxDiffs)
-	if len(diffs) == 1 && diffs[0].Path == "" {
-		fail(t, "Equal", fmt.Sprintf("actual %s, expected %s", diffs[0].Actual, diffs[0].Expected))
-		return
+	fail(t, "Equal", differences(actual, expected, diffs, more))
+}
+
+// differences describes how actual and expected, which aren't equal, differ.
+func differences(actual, expected any, diffs []value.Difference, more int) string {
+	switch {
+	case len(diffs) == 0: // the diff missed it: show the values whole
+		return fmt.Sprintf("values differ\nactual   %#v\nexpected %#v", actual, expected)
+	case len(diffs) == 1 && diffs[0].Path == "":
+		return fmt.Sprintf("actual %s, expected %s", diffs[0].Actual, diffs[0].Expected)
 	}
 	var b strings.Builder
 	n := len(diffs) + more
@@ -72,7 +79,7 @@ func Equal[T any](t testing.TB, actual, expected T) {
 	if more > 0 {
 		fmt.Fprintf(&b, "\nand %d more", more)
 	}
-	fail(t, "Equal", b.String())
+	return b.String()
 }
 
 // NotEqual checks that actual doesn't equal expected (see "Equal and Same").

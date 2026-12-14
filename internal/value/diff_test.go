@@ -120,3 +120,35 @@ func TestDiffLimitAndCycles(t *testing.T) {
 		t.Errorf("Diff of long strings = %v, want them shortened", diffs)
 	}
 }
+
+// Slices sharing an array are compared in full, not taken as compared
+// already because a shorter view of the same array was.
+func TestSharedArrays(t *testing.T) {
+	type ints struct{ Head, All []int }
+	bufA, bufB := []int{1, 2, 3}, []int{9, 2, 4}
+	diffs, _ := Diff(ints{bufA[:1], bufA}, ints{bufB[:1], bufB}, 10)
+	var paths []string
+	for _, d := range diffs {
+		paths = append(paths, d.Path)
+	}
+	if got := strings.Join(paths, " "); got != ".Head[0] .All[0] .All[2]" {
+		t.Errorf("Diff paths = %s, want .Head[0] .All[0] .All[2]", got)
+	}
+
+	type times struct{ Head, All []time.Time } // not plain: compared by equal, not reflect.DeepEqual
+	t0 := time.Unix(0, 0)
+	tA, tB := []time.Time{t0, t0, t0}, []time.Time{t0, t0, t0.Add(1)}
+	if Equal(times{tA[:1], tA}, times{tB[:1], tB}) {
+		t.Error("Equal = true for slices differing past a shared prefix")
+	}
+	if diffs, _ := Diff(times{tA[:1], tA}, times{tB[:1], tB}, 10); len(diffs) != 1 || diffs[0].Path != ".All[2]" {
+		t.Errorf("Diff = %v, want .All[2] only", diffs)
+	}
+
+	// A slice holding itself still ends.
+	selfA, selfB := make([]any, 1), make([]any, 1)
+	selfA[0], selfB[0] = selfA, selfB
+	if !Equal(selfA, selfB) {
+		t.Error("Equal = false for two slices holding themselves")
+	}
+}

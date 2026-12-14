@@ -222,3 +222,15 @@ func TestErrorAsReturnsTheError(t *testing.T) {
 	got := ErrorAs[*fs.PathError](t, fmt.Errorf("load: %w", want))
 	Same(t, got, want)
 }
+
+// If the diff ever lists nothing for unequal values, the failure shows both
+// values whole rather than "values differ at 0 paths".
+func TestDifferencesWithoutPaths(t *testing.T) {
+	got := differences(server{Name: "a"}, server{Name: "b"}, nil, 0)
+	want := "values differ\n" +
+		`actual   assert.server{Name:"a", Ports:[]int(nil)}` + "\n" +
+		`expected assert.server{Name:"b", Ports:[]int(nil)}`
+	if got != want {
+		t.Errorf("differences =\n%s\nwant\n%s", got, want)
+	}
+}

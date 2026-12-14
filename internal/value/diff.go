@@ -69,7 +69,7 @@ func (d *differ) walk(path string, a, b reflect.Value) {
 			d.leaf(path, a, b)
 			return
 		}
-		v := visit{a.UnsafePointer(), b.UnsafePointer(), a.Type()}
+		v := visitOf(a, b)
 		if d.seen[v] {
 			return
 		}

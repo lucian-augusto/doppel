@@ -53,10 +53,24 @@ func Equal(a, b any) bool {
 	return equal(addressable(va), addressable(vb), map[visit]bool{})
 }
 
-// visit is a pair of references being compared, so cyclic values end.
+// visit is a pair of references being compared, so cyclic values end and
+// shared ones are compared once. A slice is a view of its array, so its
+// length is part of it: a longer slice of the same array is another
+// comparison.
 type visit struct {
-	a, b unsafe.Pointer
-	typ  reflect.Type
+	a, b       unsafe.Pointer
+	typ        reflect.Type
+	aLen, bLen int
+}
+
+// visitOf returns the visit for a and b, pointers, maps or slices of the
+// same type.
+func visitOf(a, b reflect.Value) visit {
+	v := visit{a: a.UnsafePointer(), b: b.UnsafePointer(), typ: a.Type()}
+	if a.Kind() == reflect.Slice {
+		v.aLen, v.bLen = a.Len(), b.Len()
+	}
+	return v
 }
 
 // equal compares two values of the same type. Both are addressable and
@@ -85,7 +99,7 @@ func equal(a, b reflect.Value, seen map[visit]bool) bool {
 		if a.Kind() == reflect.Slice && a.Len() != b.Len() {
 			return false
 		}
-		v := visit{a.UnsafePointer(), b.UnsafePointer(), a.Type()}
+		v := visitOf(a, b)
 		if v.a == v.b || seen[v] {
 			return true
 		}
