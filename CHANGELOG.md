@@ -18,7 +18,8 @@ versions may contain breaking changes; they will be listed here.
   and lists the paths that differ. `Len`, `Empty`, `NotEmpty`, `Zero` and `NotZero`
   look inside interfaces, so they work on decoded JSON and `map[string]any`. `assert.All` checks several things at once, like
   JUnit's `assertAll`: inside it, assertions record their failures and go on, and the
-  test stops at the end with all of them.
+  test stops at the end with all of them. Failures reported after the block, such as
+  a mock's unmet expectations at cleanup, still fail the test.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the
   coming assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
   and the rest, under the same names. `mock.Matcher` is now an alias of

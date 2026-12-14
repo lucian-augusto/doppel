@@ -191,6 +191,49 @@ func TestAllSkip(t *testing.T) {
 	}
 }
 
+// A failure in a cleanup the block registered runs after All has reported:
+// it goes to the test.
+func TestAllCleanupFailure(t *testing.T) {
+	var line int
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			t.Cleanup(func() {
+				line = lineAfter()
+				Equal(t, 1, 2)
+			})
+		})
+	})
+	if f.failed {
+		t.Fatalf("failed before the cleanup: %s", f.msg)
+	}
+	f.cleanup()
+	want := fmt.Sprintf("assert.All: all_test.go:%d: assert.Equal: actual 1, expected 2", line)
+	if len(f.errors) != 1 || f.errors[0] != want {
+		t.Errorf("errors = %q, want %q", f.errors, want)
+	}
+}
+
+// So does a failure from a goroutine the block started and left running,
+// without a race with All.
+func TestAllFailureAfterAll(t *testing.T) {
+	failed := make(chan struct{})
+	release := make(chan struct{})
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			go func() {
+				<-release
+				t.Error("late")
+				close(failed)
+			}()
+		})
+		close(release)
+		<-failed
+	})
+	if len(f.errors) != 1 || !strings.HasSuffix(f.errors[0], ": late") {
+		t.Errorf("errors = %q, want the late failure", f.errors)
+	}
+}
+
 func TestAllNested(t *testing.T) {
 	f := run(func(t testing.TB) {
 		All(t, func(t testing.TB) {

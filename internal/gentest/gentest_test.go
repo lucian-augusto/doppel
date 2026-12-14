@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lucian-augusto/doppel/assert"
 	dclock "github.com/lucian-augusto/doppel/clock"
 	othermock "github.com/lucian-augusto/doppel/internal/gentest/other"
 	"github.com/lucian-augusto/doppel/match"
@@ -456,4 +457,38 @@ func TestForeignInterfaceMocks(t *testing.T) {
 			t.Error("want the stubbed error")
 		}
 	})
+}
+
+// cleanupT records failures and keeps cleanups for the test to run.
+type cleanupT struct {
+	testing.TB
+	errors   []string
+	cleanups []func()
+}
+
+func (c *cleanupT) Helper()           {}
+func (c *cleanupT) Error(args ...any) { c.errors = append(c.errors, fmt.Sprint(args...)) }
+func (c *cleanupT) Errorf(format string, args ...any) {
+	c.errors = append(c.errors, fmt.Sprintf(format, args...))
+}
+func (c *cleanupT) Cleanup(f func()) { c.cleanups = append(c.cleanups, f) }
+
+// A mock made inside assert.All checks its expectations at cleanup, after
+// All has reported: an unmet one still fails the test.
+func TestUnmetExpectationInsideAll(t *testing.T) {
+	ct := &cleanupT{TB: t}
+	assert.All(ct, func(t testing.TB) {
+		s := NewMockStream(t)
+		s.When().Close().Return(nil).Once() // never called
+	})
+	if len(ct.errors) != 0 {
+		t.Fatalf("errors before cleanup: %q", ct.errors)
+	}
+	for i := len(ct.cleanups) - 1; i >= 0; i-- {
+		ct.cleanups[i]()
+	}
+	if len(ct.errors) != 1 || !strings.HasPrefix(ct.errors[0], "assert.All: ") ||
+		!strings.Contains(ct.errors[0], "Close") {
+		t.Errorf("errors = %q, want the unmet Close", ct.errors)
+	}
 }

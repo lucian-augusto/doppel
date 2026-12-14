@@ -19,10 +19,28 @@ import (
 // checks run on the test's goroutine, without a goroutine each.
 type fakeT struct {
 	testing.TB
-	msg     string
-	errors  []string // from Error, which doesn't stop
-	failed  bool
-	helpers int
+	msg      string
+	errors   []string // from Error, which doesn't stop
+	failed   bool
+	helpers  int
+	cleanups []func()
+}
+
+// Cleanup keeps f for the test to run, with cleanup.
+func (f *fakeT) Cleanup(c func()) { f.cleanups = append(f.cleanups, c) }
+
+// FailNow stops the check, as Fatal does.
+func (f *fakeT) FailNow() {
+	f.failed = true
+	panic(stopCheck{})
+}
+
+// cleanup runs the functions registered with Cleanup, last first, each as
+// a check.
+func (f *fakeT) cleanup() {
+	for i := len(f.cleanups) - 1; i >= 0; i-- {
+		run(func(testing.TB) { f.cleanups[i]() })
+	}
 }
 
 // stopCheck is what fakeT.Fatal panics with.

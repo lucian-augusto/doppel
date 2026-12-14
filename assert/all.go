@@ -31,7 +31,7 @@ func All(t testing.TB, block func(t testing.TB)) {
 	t.Helper()
 	c := &collector{TB: t, helpers: map[string]bool{}}
 	e := c.run(block)
-	failures := c.failures
+	failures := c.finish()
 	if e.how != returned && e.how != failedNow {
 		// The block panicked, skipped or exited: report what it found
 		// before that goes on.
@@ -55,13 +55,24 @@ func All(t testing.TB, block func(t testing.TB)) {
 }
 
 // collector is the testing.TB All's block gets: failures are recorded with
-// their location, and everything else goes to the test.
+// their location, and everything else goes to the test. Once All has
+// reported, failures go to the test too: those from a cleanup the block
+// registered, say, or from a goroutine still running.
 type collector struct {
 	testing.TB
 	mu       sync.Mutex
 	failures []string
 	helpers  map[string]bool // functions that called Helper, skipped when locating a failure
 	stop     *ending         // why the block is stopping, set by FailNow and SkipNow
+	done     bool            // All has reported
+}
+
+// finish marks All as having reported and returns the failures to report.
+func (c *collector) finish() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.done = true
+	return c.failures
 }
 
 // ending tells how the block ended.
@@ -124,14 +135,24 @@ func (c *collector) Helper() {
 
 func (c *collector) Error(args ...any)                 { c.record(sprint(args...)) }
 func (c *collector) Errorf(format string, args ...any) { c.record(fmt.Sprintf(format, args...)) }
-func (c *collector) Fatal(args ...any)                 { c.record(sprint(args...)) }
-func (c *collector) Fatalf(format string, args ...any) { c.record(fmt.Sprintf(format, args...)) }
 func (c *collector) Fail()                             { c.record("failed") }
+
+// Fatal records a failure and returns, inside the block. Once All has
+// reported, it stops the goroutine, as testing.T's does.
+func (c *collector) Fatal(args ...any) {
+	if c.record(sprint(args...)) {
+		c.TB.FailNow()
+	}
+}
+
+func (c *collector) Fatalf(format string, args ...any) { c.Fatal(fmt.Sprintf(format, args...)) }
 
 // FailNow records a failure and stops the block, or the goroutine the
 // block started that called it, as testing.T's does.
 func (c *collector) FailNow() {
-	c.record("failed")
+	if c.record("failed") {
+		c.TB.FailNow()
+	}
 	c.stopping(ending{how: failedNow})
 }
 
@@ -141,13 +162,18 @@ func (c *collector) Skip(args ...any)                 { c.stopping(ending{how: s
 func (c *collector) Skipf(format string, args ...any) { c.Skip(fmt.Sprintf(format, args...)) }
 
 // stopping notes why the block is stopping, unless a reason is noted
-// already, and exits the goroutine.
+// already, and exits the goroutine. Once All has reported, a skip goes to
+// the test.
 func (c *collector) stopping(e ending) {
 	c.mu.Lock()
+	done := c.done
 	if c.stop == nil {
 		c.stop = &e
 	}
 	c.mu.Unlock()
+	if done && e.how == skipped {
+		c.TB.Skip(e.skip...)
+	}
 	runtime.Goexit()
 }
 
@@ -159,12 +185,12 @@ func (c *collector) Failed() bool {
 }
 
 // record adds a failure, located at the first caller that isn't the
-// collector itself or a helper.
-func (c *collector) record(msg string) {
+// collector itself or a helper. Once All has reported, it reports the
+// failure to the test instead, and returns true.
+func (c *collector) record(msg string) (late bool) {
 	pcs := make([]uintptr, 64)
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	loc := "unknown location"
 	for {
 		f, more := frames.Next()
@@ -176,7 +202,16 @@ func (c *collector) record(msg string) {
 			break
 		}
 	}
-	c.failures = append(c.failures, loc+": "+strings.ReplaceAll(msg, "\n", "\n    "))
+	failure := loc + ": " + strings.ReplaceAll(msg, "\n", "\n    ")
+	late = c.done
+	if !late {
+		c.failures = append(c.failures, failure)
+	}
+	c.mu.Unlock()
+	if late {
+		c.TB.Error("assert.All: " + failure)
+	}
+	return late
 }
 
 // sprint formats like testing.T's Error and Fatal: with spaces between
