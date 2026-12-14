@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"net"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -107,4 +108,62 @@ func TestFormat(t *testing.T) {
 			t.Errorf("Format(%#v) = %s, want %s", tt.v, got, tt.want)
 		}
 	}
+}
+
+type plainRecord struct {
+	ID    int
+	Name  string
+	Tags  []string
+	Score float64
+}
+
+type timedRecord struct {
+	ID int
+	At time.Time
+}
+
+// benchmarkEqual compares two equal values with Equal and, for reference,
+// reflect.DeepEqual.
+func benchmarkEqual(b *testing.B, x, y any) {
+	b.Run("Equal", func(b *testing.B) {
+		for b.Loop() {
+			if !Equal(x, y) {
+				b.Fatal("not equal")
+			}
+		}
+	})
+	b.Run("DeepEqual", func(b *testing.B) {
+		for b.Loop() {
+			reflect.DeepEqual(x, y)
+		}
+	})
+}
+
+func BenchmarkEqual(b *testing.B) {
+	const n = 10_000
+	plain := func() []plainRecord {
+		s := make([]plainRecord, n)
+		for i := range s {
+			s[i] = plainRecord{ID: i, Name: "record", Tags: []string{"a", "b"}, Score: 1.5}
+		}
+		return s
+	}
+	timed := func() []timedRecord {
+		s := make([]timedRecord, n)
+		for i := range s {
+			s[i] = timedRecord{ID: i, At: time.Unix(int64(i), 0)}
+		}
+		return s
+	}
+	boxed := func() []any {
+		s := make([]any, n)
+		for i := range s {
+			s[i] = i
+		}
+		return s
+	}
+	b.Run("bytes 1MiB", func(b *testing.B) { benchmarkEqual(b, make([]byte, 1<<20), make([]byte, 1<<20)) })
+	b.Run("plain structs", func(b *testing.B) { benchmarkEqual(b, plain(), plain()) })
+	b.Run("structs with time", func(b *testing.B) { benchmarkEqual(b, timed(), timed()) })
+	b.Run("interfaces", func(b *testing.B) { benchmarkEqual(b, boxed(), boxed()) })
 }
