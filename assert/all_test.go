@@ -122,9 +122,72 @@ func TestAllPanic(t *testing.T) {
 	if recovered == nil || recovered != "boom" {
 		t.Errorf("recovered %v, want the block's panic", recovered)
 	}
-	if len(f.errors) != 1 || !strings.Contains(f.errors[0], "assert.All: all_test.go:") ||
+	if len(f.errors) != 2 || !strings.Contains(f.errors[0], "assert.All: all_test.go:") ||
 		!strings.Contains(f.errors[0], "assert.Equal: actual 1, expected 2") {
 		t.Errorf("errors = %q, want the failure before the panic", f.errors)
+	}
+	// The block runs on a goroutine of its own: its stack locates the panic.
+	if len(f.errors) == 2 && (!strings.HasPrefix(f.errors[1], "assert.All: the block panicked: boom\n") ||
+		!strings.Contains(f.errors[1], "all_test.go:")) {
+		t.Errorf("errors[1] = %q, want the panic with the block's stack", f.errors[1])
+	}
+}
+
+// FailNow from a goroutine the block started stops that goroutine only, as
+// testing.T's does, instead of crashing the test binary.
+func TestAllFailNowOnAnotherGoroutine(t *testing.T) {
+	reached, stopped := false, true
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				t.FailNow() //nolint:govet // what this test checks
+				stopped = false
+			}()
+			<-done
+			reached = true
+		})
+	})
+	if !strings.HasPrefix(f.msg, "assert.All: 1 assertion failed\n") || !strings.HasSuffix(f.msg, ": failed") {
+		t.Errorf("failure:\n%s\nwant the FailNow", f.msg)
+	}
+	if !reached || !stopped {
+		t.Errorf("block went on = %v, goroutine stopped = %v; want true, true", reached, stopped)
+	}
+}
+
+// Panics doesn't take FailNow for a panic: the block stops, with the failure.
+func TestAllFailNowInsidePanics(t *testing.T) {
+	reached := false
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			Panics(t, func() { t.FailNow() })
+			reached = true
+		})
+	})
+	if !strings.HasPrefix(f.msg, "assert.All: 1 assertion failed\n") || !strings.HasSuffix(f.msg, ": failed") {
+		t.Errorf("failure:\n%s\nwant only the FailNow", f.msg)
+	}
+	if reached {
+		t.Error("the block went on after FailNow")
+	}
+}
+
+// Skip in the block skips the test.
+func TestAllSkip(t *testing.T) {
+	var sub *testing.T
+	reached := false
+	t.Run("skip", func(t *testing.T) {
+		sub = t
+		All(t, func(t testing.TB) {
+			t.Skip("not today")
+			reached = true
+		})
+	})
+	if !sub.Skipped() || sub.Failed() || reached {
+		t.Errorf("skipped = %v, failed = %v, went on = %v; want true, false, false",
+			sub.Skipped(), sub.Failed(), reached)
 	}
 }
 

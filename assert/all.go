@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -22,21 +23,36 @@ import (
 //
 // Since a failure doesn't stop the block, check what later lines depend on,
 // such as an error before using the result, before All. Inside the block,
-// Fatal and Error record a failure and return, and FailNow stops the block.
-// If the block panics, the failures recorded so far are reported before the
-// panic goes on.
+// Fatal and Error record a failure and return, and FailNow stops the block,
+// from any goroutine, as testing.T's does. The block runs on a goroutine of
+// its own, which All waits for. If the block panics, the failures recorded
+// so far are reported, with the panic's stack, before the panic goes on.
 func All(t testing.TB, block func(t testing.TB)) {
 	t.Helper()
 	c := &collector{TB: t, helpers: map[string]bool{}}
-	c.run(block)
-	if n := len(c.failures); n > 0 {
+	e := c.run(block)
+	failures := c.failures
+	if e.how != returned && e.how != failedNow {
+		// The block panicked, skipped or exited: report what it found
+		// before that goes on.
+		for _, f := range failures {
+			t.Error("assert.All: " + f)
+		}
+	}
+	switch e.how {
+	case panicked:
+		t.Error("assert.All: the block panicked: " + sprint(e.value) + "\n" + e.stack)
+		panic(e.value)
+	case skipped:
+		t.Skip(e.skip...)
+	case exited:
+		runtime.Goexit()
+	}
+	if n := len(failures); n > 0 {
 		fail(t, "All", fmt.Sprintf("%d %s failed\n%s", n, plural(n, "assertion", "assertions"),
-			strings.Join(c.failures, "\n")))
+			strings.Join(failures, "\n")))
 	}
 }
-
-// stopBlock is what FailNow panics with to stop All's block.
-type stopBlock struct{}
 
 // collector is the testing.TB All's block gets: failures are recorded with
 // their location, and everything else goes to the test.
@@ -45,31 +61,53 @@ type collector struct {
 	mu       sync.Mutex
 	failures []string
 	helpers  map[string]bool // functions that called Helper, skipped when locating a failure
+	stop     *ending         // why the block is stopping, set by FailNow and SkipNow
 }
 
-func (c *collector) run(block func(t testing.TB)) {
-	c.TB.Helper()
-	completed := false
-	defer func() {
-		if completed {
-			return
-		}
-		r := recover()
-		if _, ok := r.(stopBlock); ok {
-			return // FailNow: All reports the failures
-		}
-		// The block panicked, or stopped the goroutine (with SkipNow, say):
-		// report what it found before that goes on.
-		c.TB.Helper()
-		for _, f := range c.failures {
-			c.TB.Error("assert.All: " + f)
-		}
-		if r != nil {
-			panic(r)
-		}
+// ending tells how the block ended.
+type ending struct {
+	how   int
+	value any    // the panic's
+	stack string // the panic's
+	skip  []any  // Skip's arguments
+}
+
+const (
+	returned  = iota
+	failedNow // FailNow
+	skipped   // Skip, Skipf or SkipNow
+	panicked
+	exited // runtime.Goexit, called by the block itself
+)
+
+// run runs block on a goroutine of its own and tells how it ended.
+func (c *collector) run(block func(t testing.TB)) ending {
+	var e ending
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		completed := false
+		defer func() {
+			if completed {
+				return
+			}
+			if r := recover(); r != nil {
+				e = ending{how: panicked, value: r, stack: string(debug.Stack())}
+				return
+			}
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.stop != nil {
+				e = *c.stop
+			} else {
+				e = ending{how: exited}
+			}
+		}()
+		block(c)
+		completed = true
 	}()
-	block(c)
-	completed = true
+	<-done
+	return e
 }
 
 // Helper marks the calling function as a helper, as testing.T's does, so
@@ -90,10 +128,27 @@ func (c *collector) Fatal(args ...any)                 { c.record(sprint(args...
 func (c *collector) Fatalf(format string, args ...any) { c.record(fmt.Sprintf(format, args...)) }
 func (c *collector) Fail()                             { c.record("failed") }
 
-// FailNow records a failure and stops the block.
+// FailNow records a failure and stops the block, or the goroutine the
+// block started that called it, as testing.T's does.
 func (c *collector) FailNow() {
 	c.record("failed")
-	panic(stopBlock{})
+	c.stopping(ending{how: failedNow})
+}
+
+// SkipNow stops the block, and All skips the test.
+func (c *collector) SkipNow()                         { c.stopping(ending{how: skipped}) }
+func (c *collector) Skip(args ...any)                 { c.stopping(ending{how: skipped, skip: args}) }
+func (c *collector) Skipf(format string, args ...any) { c.Skip(fmt.Sprintf(format, args...)) }
+
+// stopping notes why the block is stopping, unless a reason is noted
+// already, and exits the goroutine.
+func (c *collector) stopping(e ending) {
+	c.mu.Lock()
+	if c.stop == nil {
+		c.stop = &e
+	}
+	c.mu.Unlock()
+	runtime.Goexit()
 }
 
 // Failed reports whether the test failed, or the block recorded a failure.
