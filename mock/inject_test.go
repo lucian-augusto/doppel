@@ -277,3 +277,34 @@ func TestRegisterSamePairAgain(t *testing.T) {
 	svc.Greeter.(*greeter).on(match.Any[string](), match.Any[int]()).AnyTimes()
 	svc.backup.(*greeter).on(match.Any[string](), match.Any[int]()).AnyTimes()
 }
+
+// Setup called in each subtest of a table test gives every case its own
+// mocks, checked when that case ends: per-case fixtures, like JUnit's
+// @BeforeEach.
+func TestSetupPerSubtest(t *testing.T) {
+	var mocks []*greeter
+	for _, tc := range []struct {
+		name string
+		call bool
+	}{
+		{"called", true},
+		{"not called", false},
+	} {
+		ft := runFake(func(ft *fakeT) { // the case's t; runFake ends it, running its cleanups
+			f := Setup[fixture](ft)
+			mocks = append(mocks, f.G)
+			f.G.on(match.Eq("bob"), match.Eq(1)).Return(ret("hi", nil)).Once()
+			if tc.call {
+				_, _ = f.Svc.g.Greet("bob", 1)
+			}
+		})
+		if tc.call {
+			wantNoErrors(t, ft)
+		} else {
+			wantError(t, ft, "missing calls to MockGreeter.Greet")
+		}
+	}
+	if mocks[0] == mocks[1] {
+		t.Error("both cases got the same mock")
+	}
+}
