@@ -121,6 +121,11 @@ func TestAssertions(t *testing.T) {
 			func(t testing.TB) { Equal(t, "a\nb", "a\nc") },
 			"assert.Equal: values differ at 1 path\n" + `line 2: actual "b", expected "c"`,
 		},
+		{
+			"Equal on invalid UTF-8",
+			func(t testing.TB) { Equal(t, "a\xffb", "a\xfeb") },
+			`assert.Equal: actual "a\xffb", expected "a\xfeb"`,
+		},
 		{"NotEqual", func(t testing.TB) { NotEqual(t, "a", "b") }, ""},
 		{
 			"NotEqual fails",

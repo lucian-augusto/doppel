@@ -179,6 +179,31 @@ func TestDiffLongValues(t *testing.T) {
 			"…" + strconv.Quote(json[410:]),
 			"…" + strconv.Quote(jsonB[410:]),
 		},
+		{"invalid UTF-8", "a\xffb", "a\xfeb", "", `"a\xffb"`, `"a\xfeb"`},
+		{
+			"long binary, different at an invalid byte",
+			strings.Repeat("\x00", 300) + "\xff",
+			strings.Repeat("\x00", 300) + "\xfe",
+			"character 301",
+			"…" + strconv.Quote(strings.Repeat("\x00", 40)+"\xff"),
+			"…" + strconv.Quote(strings.Repeat("\x00", 40)+"\xfe"),
+		},
+		{
+			"multi-byte characters before the difference",
+			strings.Repeat("é", 260) + "a",
+			strings.Repeat("é", 260) + "b",
+			"character 261",
+			"…" + strconv.Quote(strings.Repeat("é", 40)+"a"),
+			"…" + strconv.Quote(strings.Repeat("é", 40)+"b"),
+		},
+		{
+			"different in the second byte of a character",
+			x40 + strings.Repeat("x", 260) + "é",
+			x40 + strings.Repeat("x", 260) + "ê", // same first byte
+			"character 301",
+			"…" + strconv.Quote(x40+"é"),
+			"…" + strconv.Quote(x40+"ê"),
+		},
 		{
 			"early difference: cut at the end",
 			short, shortB,

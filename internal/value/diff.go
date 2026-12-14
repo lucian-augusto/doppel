@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Difference is one place where two values differ.
@@ -50,8 +51,7 @@ type differ struct {
 // they show where they first differ.
 func (d *differ) add(path, actual, expected string) {
 	ra, rb, start := window([]rune(actual), []rune(expected))
-	asIs := func(s string) string { return s }
-	d.addShown(path, cut(ra, start, asIs), cut(rb, start, asIs))
+	d.addShown(path, cut(ra, start), cut(rb, start))
 }
 
 // addShown records a difference whose descriptions are short enough.
@@ -180,13 +180,52 @@ func (d *differ) walkString(path, a, b string) {
 
 // addStrings records two different strings. Long ones are cut around their
 // first different character, whose position the path then gives, counted
-// in the strings themselves rather than in their quoted form.
+// in the strings themselves rather than in their quoted form. They are
+// compared and cut as bytes, and quoted from the originals, so strings
+// differing in invalid UTF-8, shown as \xff, don't look alike.
 func (d *differ) addStrings(path, a, b string) {
-	ra, rb, start := window([]rune(a), []rune(b))
-	if start > 0 {
-		path = strings.TrimSpace(fmt.Sprintf("%s character %d", path, start+lead+1))
+	if utf8.RuneCountInString(a) <= maxShown && utf8.RuneCountInString(b) <= maxShown {
+		d.addShown(path, strconv.Quote(a), strconv.Quote(b))
+		return
 	}
-	d.addShown(path, cut(ra, start, strconv.Quote), cut(rb, start, strconv.Quote))
+	same := 0
+	for same < min(len(a), len(b)) && a[same] == b[same] {
+		same++
+	}
+	for same > 0 && same < len(a) && !utf8.RuneStart(a[same]) {
+		same-- // back to the start of the character that differs
+	}
+	start, sameChars := 0, utf8.RuneCountInString(a[:same])
+	if sameChars > maxShown-lead {
+		start = advance(a, 0, sameChars-lead)
+		path = strings.TrimSpace(fmt.Sprintf("%s character %d", path, sameChars+1))
+	}
+	d.addShown(path, cutString(a, start), cutString(b, start))
+}
+
+// advance returns the byte offset n characters after from in s. An invalid
+// byte counts as one character, as strconv.Quote shows it as one escape.
+func advance(s string, from, n int) int {
+	for ; n > 0 && from < len(s); n-- {
+		_, size := utf8.DecodeRuneInString(s[from:])
+		from += size
+	}
+	return from
+}
+
+// cutString quotes at most maxShown characters of s from the byte offset
+// start, with … where characters were left out.
+func cutString(s string, start int) string {
+	start = min(start, len(s))
+	end := advance(s, start, maxShown)
+	q := strconv.Quote(s[start:end])
+	if start > 0 {
+		q = "…" + q
+	}
+	if end < len(s) {
+		q += "…"
+	}
+	return q
 }
 
 // window returns where to start showing a and b: at 0, unless they are too
@@ -206,12 +245,12 @@ func window(a, b []rune) ([]rune, []rune, int) {
 	return a, b, same - lead
 }
 
-// cut shows at most maxShown characters of r from start, formatted by
-// show, with … where characters were left out.
-func cut(r []rune, start int, show func(string) string) string {
+// cut shows at most maxShown characters of r, formatted text, from start,
+// with … where characters were left out.
+func cut(r []rune, start int) string {
 	start = min(start, len(r))
 	end := min(len(r), start+maxShown)
-	s := show(string(r[start:end]))
+	s := string(r[start:end])
 	if start > 0 {
 		s = "…" + s
 	}
