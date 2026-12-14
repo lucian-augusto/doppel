@@ -444,29 +444,27 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // cgo file: the go tool rewrites it without import "C" before type-checking,
 // and only the //line comments of the copy name the original. A //line
 // comment in an ordinary file, like goyacc's pointing at a .y file, renames
-// positions, not the file, so the file's own name comes first. Builds
-// with -trimpath may give the //line comment a trimmed path, like
-// example.com/mod/pkg/file.go, which go/scanner then resolves against the
-// copy's directory: such a name is matched by its base name, unique among
-// the files of a package's directory.
+// positions, not the file, so the file's own name comes first. The //line
+// path of a copy may not be the source's path: -trimpath trims it, to
+// example.com/mod/pkg/file.go, and the build cache shares copies between
+// checkouts in different directories, so it can name the first checkout's
+// file. It is then matched by its base name, unique among the files of a
+// package's directory.
 func sourceFile(p *packages.Package, pos token.Pos) string {
-	copyDir := filepath.Dir(p.Fset.PositionFor(pos, false).Filename)
-	for _, adjusted := range []bool{false, true} {
-		name := p.Fset.PositionFor(pos, adjusted).Filename
-		if name == "" {
-			continue
+	name := p.Fset.PositionFor(pos, false).Filename
+	for _, f := range p.GoFiles {
+		if filepath.Clean(f) == filepath.Clean(name) {
+			return f
 		}
-		for _, f := range p.GoFiles {
-			if filepath.Clean(f) == filepath.Clean(name) { // //line may use the other separator on Windows
-				return f
-			}
-		}
-		if rel, err := filepath.Rel(copyDir, name); adjusted && err == nil && filepath.IsLocal(rel) {
-			for _, f := range p.GoFiles { // a relative //line name, as -trimpath writes
-				if filepath.Base(f) == filepath.Base(name) {
-					return f
-				}
-			}
+	}
+	line := p.Fset.PositionFor(pos, true).Filename
+	if line == "" || line == name {
+		return ""
+	}
+	base := filepath.Base(filepath.FromSlash(line)) // //line may use the other separator on Windows
+	for _, f := range p.GoFiles {
+		if filepath.Base(f) == base {
+			return f
 		}
 	}
 	return ""
