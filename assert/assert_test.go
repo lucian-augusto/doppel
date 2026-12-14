@@ -1,6 +1,7 @@
 package assert
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,36 +14,74 @@ import (
 	"github.com/lucian-augusto/doppel/match"
 )
 
-// fakeT records what an assertion reports. Fatal stops the assertion's
-// goroutine, as testing.T's does.
+// fakeT records what an assertion reports. Fatal stops the check, as
+// testing.T's does, by panicking with stopCheck, which run recovers: the
+// checks run on the test's goroutine, without a goroutine each.
 type fakeT struct {
 	testing.TB
-	msg     string
-	failed  bool
-	helpers int
+	msg      string
+	errors   []string // from Error, which doesn't stop
+	failed   bool
+	helpers  int
+	cleanups []func()
 }
 
+// Cleanup keeps f for the test to run, with cleanup.
+func (f *fakeT) Cleanup(c func()) { f.cleanups = append(f.cleanups, c) }
+
+// FailNow stops the check, as Fatal does.
+func (f *fakeT) FailNow() {
+	f.failed = true
+	panic(stopCheck{})
+}
+
+// cleanup runs the functions registered with Cleanup, last first, each as
+// a check.
+func (f *fakeT) cleanup() {
+	for i := len(f.cleanups) - 1; i >= 0; i-- {
+		run(func(testing.TB) { f.cleanups[i]() })
+	}
+}
+
+// stopCheck is what fakeT.Fatal panics with.
+type stopCheck struct{}
+
 func (f *fakeT) Helper() { f.helpers++ }
+
+func (f *fakeT) Error(args ...any) {
+	f.failed = true
+	f.errors = append(f.errors, fmt.Sprint(args...))
+}
+
+func (f *fakeT) Failed() bool { return f.failed }
 
 func (f *fakeT) Fatal(args ...any) {
 	f.failed = true
 	f.msg = fmt.Sprint(args...)
-	runtime.Goexit()
+	panic(stopCheck{})
 }
 
 // run runs check with a fakeT and returns it once check returns or stops.
-func run(check func(t testing.TB)) *fakeT {
-	f := &fakeT{}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		check(f)
+func run(check func(t testing.TB)) (f *fakeT) {
+	f = &fakeT{}
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(stopCheck); !ok {
+				panic(r)
+			}
+		}
 	}()
-	<-done
+	check(f)
 	return f
 }
 
 type myErr struct{ msg string }
+
+// nilMyErr returns a nil *myErr as an error, which is not nil.
+func nilMyErr() error {
+	var e *myErr
+	return e
+}
 
 func (e *myErr) Error() string { return e.msg }
 
@@ -56,6 +95,18 @@ type wrapErr struct{ inner error }
 
 func (e *wrapErr) Error() string { return "wrap: " + e.inner.Error() }
 func (e *wrapErr) Unwrap() error { return e.inner }
+
+// jsonData is decoded JSON, whose values are interfaces.
+var jsonData = func() map[string]any {
+	var m map[string]any
+	if err := json.Unmarshal(
+		[]byte(`{"name":"doppel","count":0,"tags":["a","b"],"meta":{"k":1},"empty":[],"errors":null}`),
+		&m,
+	); err != nil {
+		panic(err)
+	}
+	return m
+}()
 
 type server struct {
 	Name  string
@@ -166,6 +217,25 @@ func TestAssertions(t *testing.T) {
 		{"Zero fails", func(t testing.TB) { Zero(t, 5) }, "assert.Zero: actual 5, expected the zero int"},
 		{"NotZero", func(t testing.TB) { NotZero(t, "x") }, ""},
 		{"NotZero fails", func(t testing.TB) { NotZero(t, "") }, "assert.NotZero: actual the zero string"},
+		{"Zero of a nil interface", func(t testing.TB) { Zero(t, any(nil)) }, ""},
+		{"Zero of a nil error", func(t testing.TB) { Zero(t, error(nil)) }, ""},
+		{
+			"Zero of an interface holding zero",
+			func(t testing.TB) { Zero(t, jsonData["count"]) },
+			"assert.Zero: actual 0 (float64), expected nil interface {}: an interface holding a value is not nil",
+		},
+		{
+			"Zero of an error holding a nil pointer",
+			func(t testing.TB) { Zero(t, nilMyErr()) },
+			"assert.Zero: actual error holding (*assert.myErr)(nil), expected nil: " + holdsNilNote,
+		},
+		{"NotZero of an interface holding zero", func(t testing.TB) { NotZero(t, jsonData["count"]) }, ""},
+		{"NotZero of an error holding a nil pointer", func(t testing.TB) { NotZero(t, nilMyErr()) }, ""},
+		{
+			"NotZero of a nil interface",
+			func(t testing.TB) { NotZero(t, jsonData["missing"]) },
+			"assert.NotZero: actual nil interface {}",
+		},
 
 		{"NoError", func(t testing.TB) { NoError(t, nil) }, ""},
 		{"NoError fails", func(t testing.TB) { NoError(t, errNotFound) }, `assert.NoError: actual error("not found")`},
@@ -221,6 +291,115 @@ func TestAssertions(t *testing.T) {
 			func(t testing.TB) { ErrorContains(t, nilMulti, "x") },
 			"assert.ErrorContains: actual error holding (assert.multiErr)(nil): " + holdsNilNote,
 		},
+		{"Len", func(t testing.TB) { Len(t, []int{1, 2}, 2) }, ""},
+		{"Len of a string", func(t testing.TB) { Len(t, "héllo", 6) }, ""}, // bytes, like len
+		{"Len of a map", func(t testing.TB) { Len(t, map[string]int{"a": 1}, 1) }, ""},
+		{
+			"Len fails",
+			func(t testing.TB) { Len(t, []int{1, 2, 3}, 2) },
+			"assert.Len: actual length 3, expected 2: []int{1, 2, 3}",
+		},
+		{"Len of an int", func(t testing.TB) { Len(t, 5, 1) }, "assert.Len: actual int, which has no length"},
+		{"Empty", func(t testing.TB) { Empty(t, "") }, ""},
+		{"Empty nil slice", func(t testing.TB) { Empty(t, []int(nil)) }, ""},
+		{
+			"Empty fails",
+			func(t testing.TB) { Empty(t, []string{"a"}) },
+			`assert.Empty: actual length 1, expected empty: []string{"a"}`,
+		},
+		{
+			"Empty of a struct",
+			func(t testing.TB) { Empty(t, server{}) },
+			"assert.Empty: actual assert.server, which has no length",
+		},
+		{"NotEmpty", func(t testing.TB) { NotEmpty(t, map[int]int{1: 1}) }, ""},
+		{"NotEmpty fails", func(t testing.TB) { NotEmpty(t, []int{}) }, "assert.NotEmpty: actual empty []int{}"},
+		// Interfaces, as in decoded JSON: the value they hold has the length.
+		{"Len of an interface holding a slice", func(t testing.TB) { Len(t, jsonData["tags"], 2) }, ""},
+		{"Len of an interface holding a map", func(t testing.TB) { Len(t, jsonData["meta"], 1) }, ""},
+		{"Len of an interface holding a string", func(t testing.TB) { Len(t, jsonData["name"], 6) }, ""},
+		{"Empty of an interface holding an empty slice", func(t testing.TB) { Empty(t, jsonData["empty"]) }, ""},
+		{"NotEmpty of an interface", func(t testing.TB) { NotEmpty(t, jsonData["tags"]) }, ""},
+		{
+			"Len of an interface fails",
+			func(t testing.TB) { Len(t, jsonData["tags"], 1) },
+			`assert.Len: actual length 2, expected 1: []interface {}{"a", "b"}`,
+		},
+		{"Len of JSON null", func(t testing.TB) { Len(t, jsonData["errors"], 0) }, ""},
+		{"Len of a missing key", func(t testing.TB) { Len(t, jsonData["missing"], 0) }, ""},
+		{
+			"Len of a nil interface fails",
+			func(t testing.TB) { Len(t, jsonData["missing"], 2) },
+			"assert.Len: actual nil interface {}, expected length 2",
+		},
+		{"Empty of JSON null", func(t testing.TB) { Empty(t, jsonData["errors"]) }, ""},
+		{"Empty of a missing key", func(t testing.TB) { Empty(t, jsonData["missing"]) }, ""},
+		{
+			"NotEmpty of JSON null",
+			func(t testing.TB) { NotEmpty(t, jsonData["errors"]) },
+			"assert.NotEmpty: actual nil interface {}",
+		},
+		{
+			"Empty of an interface holding a number",
+			func(t testing.TB) { Empty(t, jsonData["count"]) },
+			"assert.Empty: actual interface {}, which has no length",
+		},
+
+		{"Contains", func(t testing.TB) { Contains(t, []string{"a", "b"}, "b") }, ""},
+		{"Contains times", func(t testing.TB) { Contains(t, []time.Time{utc}, brt) }, ""},
+		{
+			"Contains fails",
+			func(t testing.TB) { Contains(t, []string{"a"}, "b") },
+			`assert.Contains: actual []string{"a"}, expected it to contain "b"`,
+		},
+		{"ContainsKey", func(t testing.TB) { ContainsKey(t, map[string]int{"a": 0}, "a") }, ""},
+		{
+			"ContainsKey fails",
+			func(t testing.TB) { ContainsKey(t, map[string]int{"a": 1}, "b") },
+			`assert.ContainsKey: actual map[string]int{"a":1}, expected a key "b"`,
+		},
+		{"ElementsMatch", func(t testing.TB) { ElementsMatch(t, []int{3, 1, 2, 1}, []int{1, 1, 2, 3}) }, ""},
+		{"ElementsMatch nil and empty", func(t testing.TB) { ElementsMatch(t, nil, []int{}) }, ""},
+		{"ElementsMatch times", func(t testing.TB) { ElementsMatch(t, []time.Time{utc}, []time.Time{brt}) }, ""},
+		{
+			"ElementsMatch fails",
+			func(t testing.TB) { ElementsMatch(t, []string{"a", "a", "d"}, []string{"a", "b", "c"}) },
+			"assert.ElementsMatch: elements differ\n" + `missing: "b", "c"` + "\n" + `unexpected: "a", "d"`,
+		},
+		{
+			"ElementsMatch limits the list",
+			func(t testing.TB) { ElementsMatch(t, nil, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}) },
+			"assert.ElementsMatch: elements differ\nmissing: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 2 more",
+		},
+
+		{"Panics", func(t testing.TB) { Panics(t, func() { panic("boom") }) }, ""},
+		{"Panics with nil", func(t testing.TB) { Panics(t, func() { panic(nil) }) }, ""},
+		{"Panics fails", func(t testing.TB) { Panics(t, func() {}) }, "assert.Panics: actual no panic, expected one"},
+		{
+			"PanicsWith",
+			func(t testing.TB) { PanicsWith(t, func() { panic("empty input") }, match.ContainsSubstring("empty")) },
+			"",
+		},
+		{
+			"PanicsWith an error",
+			func(t testing.TB) { PanicsWith(t, func() { panic(wrapped) }, match.ErrorIs(errNotFound)) },
+			"",
+		},
+		{
+			"PanicsWith fails without a panic",
+			func(t testing.TB) { PanicsWith(t, func() {}, match.ContainsSubstring("x")) },
+			`assert.PanicsWith: actual no panic, expected one with ContainsSubstring("x")`,
+		},
+		{
+			"PanicsWith fails on the type",
+			func(t testing.TB) { PanicsWith(t, func() { panic(42) }, match.ContainsSubstring("x")) },
+			`assert.PanicsWith: actual panic with 42 (int), expected a string: ContainsSubstring("x")`,
+		},
+		{
+			"PanicsWith fails on the matcher",
+			func(t testing.TB) { PanicsWith(t, func() { panic("boom") }, match.ContainsSubstring("x")) },
+			`assert.PanicsWith: actual panic with "boom", expected ContainsSubstring("x")`,
+		},
 		{"That", func(t testing.TB) { That(t, "eu-west-1", match.HasPrefix("eu-")) }, ""},
 		{
 			"That fails",
@@ -273,5 +452,28 @@ func TestDifferencesWithoutPaths(t *testing.T) {
 		`expected assert.server{Name:"b", Ports:[]int(nil)}`
 	if got != want {
 		t.Errorf("differences =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestPanicsReturnsTheValue(t *testing.T) {
+	Equal(t, Panics(t, func() { panic("boom") }), any("boom"))
+}
+
+// A function that stops its goroutine with runtime.Goexit, as t.Fatal does,
+// didn't panic: Panics doesn't report it as a panic, and the goroutine still
+// stops.
+func TestPanicsLetsGoexitThrough(t *testing.T) {
+	reported, after := false, false
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f := &fakeT{}
+		defer func() { reported = f.failed }()
+		Panics(f, runtime.Goexit)
+		after = true
+	}()
+	<-done
+	if reported || after {
+		t.Errorf("reported = %v, ran after Panics = %v; want false, false", reported, after)
 	}
 }

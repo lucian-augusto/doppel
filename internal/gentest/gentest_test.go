@@ -8,11 +8,13 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lucian-augusto/doppel/assert"
 	dclock "github.com/lucian-augusto/doppel/clock"
 	othermock "github.com/lucian-augusto/doppel/internal/gentest/other"
 	"github.com/lucian-augusto/doppel/match"
@@ -456,4 +458,57 @@ func TestForeignInterfaceMocks(t *testing.T) {
 			t.Error("want the stubbed error")
 		}
 	})
+}
+
+// cleanupT records failures and keeps cleanups for the test to run.
+type cleanupT struct {
+	testing.TB
+	errors   []string
+	cleanups []func()
+}
+
+func (c *cleanupT) Helper()           {}
+func (c *cleanupT) Error(args ...any) { c.errors = append(c.errors, fmt.Sprint(args...)) }
+func (c *cleanupT) Errorf(format string, args ...any) {
+	c.errors = append(c.errors, fmt.Sprintf(format, args...))
+}
+func (c *cleanupT) Cleanup(f func())  { c.cleanups = append(c.cleanups, f) }
+func (c *cleanupT) Fatal(args ...any) { c.Error(args...) }
+
+// A mock made inside assert.All checks its expectations at cleanup, after
+// All has reported: an unmet one still fails the test.
+func TestUnmetExpectationInsideAll(t *testing.T) {
+	ct := &cleanupT{TB: t}
+	var line int
+	assert.All(ct, func(t testing.TB) {
+		_, _, line, _ = runtime.Caller(0)
+		s := NewMockStream(t)               // the line the failure is reported at
+		s.When().Close().Return(nil).Once() // never called
+	})
+	if len(ct.errors) != 0 {
+		t.Fatalf("errors before cleanup: %q", ct.errors)
+	}
+	for i := len(ct.cleanups) - 1; i >= 0; i-- {
+		ct.cleanups[i]()
+	}
+	want := fmt.Sprintf("assert.All: gentest_test.go:%d: doppel: ", line+1)
+	if len(ct.errors) != 1 || !strings.HasPrefix(ct.errors[0], want) || !strings.Contains(ct.errors[0], "Close") {
+		t.Errorf("errors = %q, want the unmet Close, at %q", ct.errors, want)
+	}
+}
+
+// A mock helper that can't go on, such as Get with the wrong type, stops
+// assert.All's block with its own message, instead of handing back a nil
+// mock to panic on.
+func TestMockFatalInsideAll(t *testing.T) {
+	ct := &cleanupT{TB: t}
+	reached := false
+	assert.All(ct, func(t testing.TB) {
+		s := mock.Get[*MockStream](t, 42)
+		reached = true
+		s.When().Close().Return(nil)
+	})
+	if reached || len(ct.errors) != 1 || !strings.Contains(ct.errors[0], "doppel: Get[*gentest.MockStream]: got int") {
+		t.Errorf("went on = %v, errors = %q; want doppel's Get failure only", reached, ct.errors)
+	}
 }

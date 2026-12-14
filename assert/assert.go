@@ -18,6 +18,13 @@
 //	    .Name: actual "biling", expected "billing"
 //	    .Ports[1]: actual 9091, expected 9090
 //
+// # Several checks at once
+//
+// All groups assertions that should all be checked even when some fail, like
+// JUnit's assertAll: inside its block, a failed assertion is recorded and the
+// block goes on; at the end, the test stops with every failure. Other
+// failures keep testing.T's rules: a helper's Fatal stops the block.
+//
 // # Equal and Same
 //
 // Equal compares values: two different pointers to equal structs are Equal.
@@ -34,6 +41,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,10 +53,22 @@ import (
 const maxDiffs = 10
 
 // fail reports a failed assertion. It is the only place that decides what a
-// failure does to the test.
+// failure does to the test: it stops it, unless t is All's, which records
+// the failure and lets the block go on.
 func fail(t testing.TB, assertion, msg string) {
 	t.Helper()
-	t.Fatal("assert." + assertion + ": " + msg)
+	msg = "assert." + assertion + ": " + msg
+	if c, ok := t.(checkRecorder); ok {
+		c.recordCheck(msg)
+		return
+	}
+	t.Fatal(msg)
+}
+
+// checkRecorder is a testing.TB that records failed assertions without
+// stopping: All's.
+type checkRecorder interface {
+	recordCheck(msg string)
 }
 
 // Equal checks that actual equals expected (see "Equal and Same"). A failure
@@ -160,18 +180,35 @@ func NotNil[T any](t testing.TB, actual T) {
 }
 
 // Zero checks that actual is the zero value of its type: 0, "", false, nil,
-// or a struct or array of zero values.
+// or a struct or array of zero values. The zero value of an interface type,
+// such as error or any, is nil: an interface holding a value, even 0 or a
+// nil pointer, is not zero.
 func Zero[T any](t testing.TB, actual T) {
 	t.Helper()
-	if !reflect.ValueOf(&actual).Elem().IsZero() {
+	rv := reflect.ValueOf(&actual).Elem()
+	switch {
+	case rv.IsZero():
+	case rv.Kind() != reflect.Interface:
 		fail(t, "Zero", fmt.Sprintf("actual %s, expected the zero %s", value.Format(any(actual)), typeName[T]()))
+	case nilness(actual) == holdsNil:
+		fail(t, "Zero", fmt.Sprintf("actual %s holding %s, expected nil: %s",
+			typeName[T](), value.Format(any(actual)), holdsNilNote))
+	default:
+		fail(t, "Zero", fmt.Sprintf("actual %s (%s), expected nil %s: an interface holding a value is not nil",
+			value.Format(any(actual)), rv.Elem().Type(), typeName[T]()))
 	}
 }
 
-// NotZero checks that actual is not the zero value of its type.
+// NotZero checks that actual is not the zero value of its type: for an
+// interface type, that it is not nil.
 func NotZero[T any](t testing.TB, actual T) {
 	t.Helper()
-	if reflect.ValueOf(&actual).Elem().IsZero() {
+	rv := reflect.ValueOf(&actual).Elem()
+	switch {
+	case !rv.IsZero():
+	case rv.Kind() == reflect.Interface:
+		fail(t, "NotZero", fmt.Sprintf("actual nil %s", typeName[T]()))
+	default:
 		fail(t, "NotZero", fmt.Sprintf("actual the zero %s", typeName[T]()))
 	}
 }
@@ -251,6 +288,162 @@ func That[T any](t testing.TB, actual T, m match.Matcher[T]) {
 }
 
 // ---------------------------------------------------------------------------
+// Collections
+
+// Len checks that actual, a string, slice, array, map or channel, has length
+// n. Any other type fails. For an interface, such as a value from a
+// map[string]any, it checks the value the interface holds; so do Empty and
+// NotEmpty. A nil interface, such as JSON's null, is empty.
+func Len[T any](t testing.TB, actual T, n int) {
+	t.Helper()
+	l, ok := length(actual)
+	switch {
+	case nilInterface(actual) && n != 0:
+		fail(t, "Len", fmt.Sprintf("actual nil %s, expected length %d", typeName[T](), n))
+	case !ok:
+		fail(t, "Len", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
+	case l != n:
+		fail(t, "Len", fmt.Sprintf("actual length %d, expected %d: %s", l, n, value.Short(any(actual))))
+	}
+}
+
+// Empty checks that actual, a string, slice, array, map or channel, has
+// length 0. Any other type fails.
+func Empty[T any](t testing.TB, actual T) {
+	t.Helper()
+	l, ok := length(actual)
+	switch {
+	case !ok:
+		fail(t, "Empty", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
+	case l != 0:
+		fail(t, "Empty", fmt.Sprintf("actual length %d, expected empty: %s", l, value.Short(any(actual))))
+	}
+}
+
+// NotEmpty checks that actual, a string, slice, array, map or channel, has
+// a length above 0. Any other type fails.
+func NotEmpty[T any](t testing.TB, actual T) {
+	t.Helper()
+	l, ok := length(actual)
+	switch {
+	case nilInterface(actual):
+		fail(t, "NotEmpty", fmt.Sprintf("actual nil %s", typeName[T]()))
+	case !ok:
+		fail(t, "NotEmpty", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
+	case l == 0:
+		fail(t, "NotEmpty", fmt.Sprintf("actual empty %s", value.Short(any(actual))))
+	}
+}
+
+// Contains checks that actual holds an element equal to elem, compared like
+// Equal.
+func Contains[E any](t testing.TB, actual []E, elem E) {
+	t.Helper()
+	if !slices.ContainsFunc(actual, func(e E) bool { return value.Equal(e, elem) }) {
+		fail(t, "Contains", fmt.Sprintf("actual %s, expected it to contain %s",
+			value.Short(actual), value.Short(any(elem))))
+	}
+}
+
+// ContainsKey checks that actual has an entry for key.
+func ContainsKey[K comparable, V any](t testing.TB, actual map[K]V, key K) {
+	t.Helper()
+	if _, ok := actual[key]; !ok {
+		fail(t, "ContainsKey", fmt.Sprintf("actual %s, expected a key %s",
+			value.Short(actual), value.Short(any(key))))
+	}
+}
+
+// ElementsMatch checks that actual and expected hold the same elements,
+// compared like Equal, in any order. Repeated elements must appear as many
+// times in both. A failure lists the expected elements actual lacks and the
+// ones it has that weren't expected.
+func ElementsMatch[E any](t testing.TB, actual, expected []E) {
+	t.Helper()
+	matched := make([]bool, len(expected))
+	var extra []E
+	for _, a := range actual {
+		j := -1
+		for k, e := range expected {
+			if !matched[k] && value.Equal(a, e) {
+				j = k
+				break
+			}
+		}
+		if j < 0 {
+			extra = append(extra, a)
+		} else {
+			matched[j] = true
+		}
+	}
+	var missing []E
+	for j, e := range expected {
+		if !matched[j] {
+			missing = append(missing, e)
+		}
+	}
+	if len(missing) == 0 && len(extra) == 0 {
+		return
+	}
+	msg := "elements differ"
+	if len(missing) > 0 {
+		msg += "\nmissing: " + list(missing)
+	}
+	if len(extra) > 0 {
+		msg += "\nunexpected: " + list(extra)
+	}
+	fail(t, "ElementsMatch", msg)
+}
+
+// ---------------------------------------------------------------------------
+// Panics
+
+// Panics checks that f panics, and returns the value it panicked with.
+func Panics(t testing.TB, f func()) any {
+	t.Helper()
+	r, panicked := catch(f)
+	if !panicked {
+		fail(t, "Panics", "actual no panic, expected one")
+	}
+	return r
+}
+
+// PanicsWith checks that f panics with a value of type T that satisfies m:
+//
+//	assert.PanicsWith(t, func() { parse("") }, match.ContainsSubstring("empty input"))
+//	assert.PanicsWith(t, func() { load(nil) }, match.ErrorIs(ErrNoConfig))
+func PanicsWith[T any](t testing.TB, f func(), m match.Matcher[T]) {
+	t.Helper()
+	r, panicked := catch(f)
+	if !panicked {
+		fail(t, "PanicsWith", fmt.Sprintf("actual no panic, expected one with %s", m))
+		return
+	}
+	v, ok := r.(T)
+	switch {
+	case !ok:
+		fail(t, "PanicsWith", fmt.Sprintf("actual panic with %s (%T), expected a %s: %s",
+			value.Short(r), r, typeName[T](), m))
+	case !m.Matches(v):
+		fail(t, "PanicsWith", fmt.Sprintf("actual panic with %s, expected %s", value.Short(r), m))
+	}
+}
+
+// catch runs f and returns what it panicked with, if it did. A panic(nil)
+// is caught too: since Go 1.21 it panics with a *runtime.PanicNilError.
+func catch(f func()) (r any, panicked bool) {
+	returned := false
+	defer func() {
+		if !returned {
+			r, panicked = recover(), true
+		}
+	}()
+	f()
+	returned = true
+	return nil, false
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 
 type nilState int
@@ -304,6 +497,50 @@ func canBeNil(k reflect.Kind) bool {
 		return true
 	}
 	return false
+}
+
+// nilInterface tells whether T is an interface type and v is nil.
+func nilInterface[T any](v T) bool {
+	rv := reflect.ValueOf(&v).Elem()
+	return rv.Kind() == reflect.Interface && rv.IsNil()
+}
+
+// held returns v, or the value v holds if T is an interface type. It is
+// invalid for a nil interface.
+func held[T any](v T) reflect.Value {
+	rv := reflect.ValueOf(&v).Elem()
+	if rv.Kind() == reflect.Interface {
+		return rv.Elem()
+	}
+	return rv
+}
+
+// length returns the length of v, or of the value it holds if T is an
+// interface type, if that has one. A nil interface, such as JSON's null in
+// a map[string]any, has length 0.
+func length[T any](v T) (int, bool) {
+	if nilInterface(v) {
+		return 0, true
+	}
+	switch rv := held(v); rv.Kind() {
+	case reflect.String, reflect.Slice, reflect.Array, reflect.Map, reflect.Chan:
+		return rv.Len(), true
+	default:
+		return 0, false
+	}
+}
+
+// list describes elements for a failure message, up to maxDiffs of them.
+func list[E any](elems []E) string {
+	parts := make([]string, 0, min(len(elems), maxDiffs))
+	for _, e := range elems[:min(len(elems), maxDiffs)] {
+		parts = append(parts, value.Short(any(e)))
+	}
+	s := strings.Join(parts, ", ")
+	if len(elems) > maxDiffs {
+		s += fmt.Sprintf(" and %d more", len(elems)-maxDiffs)
+	}
+	return s
 }
 
 func typeName[T any]() string { return reflect.TypeFor[T]().String() }
