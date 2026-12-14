@@ -91,6 +91,71 @@ func TestEqual(t *testing.T) {
 	}
 }
 
+// Types for the shortcut: values of plain types go to reflect.DeepEqual,
+// so a type must count as plain only if no Equal method is reachable.
+type (
+	// outer reaches a time.Time only through inner, which reaches outer back.
+	outer struct {
+		In *inner
+		At time.Time
+	}
+	inner struct{ Out *outer }
+
+	timeNode struct {
+		At   time.Time
+		Next *timeNode
+	}
+)
+
+func TestEqualShortcut(t *testing.T) {
+	utc := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	brt := utc.In(time.FixedZone("BRT", -3*60*60))
+
+	// inner is checked first, while outer isn't known yet.
+	if !Equal(inner{Out: &outer{At: utc}}, inner{Out: &outer{At: brt}}) {
+		t.Error("inner holding equal times in different zones is not equal")
+	}
+	if !Equal(&timeNode{At: utc, Next: &timeNode{At: utc}}, &timeNode{At: brt, Next: &timeNode{At: brt}}) {
+		t.Error("recursive type holding equal times is not equal")
+	}
+	if !Equal(map[string]any{"at": utc}, map[string]any{"at": brt}) {
+		t.Error("interface holding equal times is not equal")
+	}
+	if !Equal([]money{{150}}, []money{{199}}) {
+		t.Error("slice of a type with a pointer-receiver Equal is not equal")
+	}
+	type mixed struct {
+		Plain []plainRecord
+		At    time.Time
+	}
+	a := mixed{Plain: []plainRecord{{ID: 1, Tags: []string{"x"}}}, At: utc}
+	b := mixed{Plain: []plainRecord{{ID: 1, Tags: []string{"x"}}}, At: brt}
+	if !Equal(a, b) {
+		t.Error("plain fields next to a time are not equal")
+	}
+	b.Plain[0].Tags[0] = "y"
+	if Equal(a, b) {
+		t.Error("different plain fields next to a time are equal")
+	}
+
+	for _, tt := range []struct {
+		v    any
+		want bool
+	}{
+		{[]byte(nil), true},
+		{plainRecord{}, true},
+		{&timeNode{}, false},
+		{inner{}, false},
+		{[]any{}, false},
+		{map[time.Time]int{}, true}, // keys are looked up with ==
+		{money{}, false},
+	} {
+		if got := infoOf(reflect.TypeOf(tt.v)).plain; got != tt.want {
+			t.Errorf("%T is plain: %v, want %v", tt.v, got, tt.want)
+		}
+	}
+}
+
 func TestFormat(t *testing.T) {
 	var p *int
 	tests := []struct {

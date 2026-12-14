@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"sync"
 	"unsafe"
 )
 
@@ -61,8 +62,20 @@ type visit struct {
 // equal compares two values of the same type. Both are addressable and
 // were not reached through unexported fields, so their methods can be called.
 func equal(a, b reflect.Value, seen map[visit]bool) bool {
-	if eq, ok := equalMethod(a); ok && !nilPointer(a) && !nilPointer(b) {
-		return eq(b)
+	info := infoOf(a.Type())
+	if info.plain {
+		switch a.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map, reflect.Struct, reflect.Func:
+			return reflect.DeepEqual(a.Interface(), b.Interface())
+		}
+		return a.Equal(b) // basic kinds, channels and unsafe pointers: no need to box them
+	}
+	if info.method >= 0 && !nilPointer(a) && !nilPointer(b) {
+		recv := a
+		if info.onPointer {
+			recv = a.Addr()
+		}
+		return recv.Type().Method(info.method).Func.Call([]reflect.Value{recv, b})[0].Bool()
 	}
 	switch a.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Slice:
@@ -122,24 +135,76 @@ func equal(a, b reflect.Value, seen map[visit]bool) bool {
 	}
 }
 
-// equalMethod returns v's method Equal(T) bool, where T is v's type, if it
-// has one. The method may have a pointer receiver: v is addressable.
-func equalMethod(v reflect.Value) (func(reflect.Value) bool, bool) {
-	t := v.Type()
+// typeInfo is what equal needs to know about a type, worked out once.
+type typeInfo struct {
+	method    int  // index of the type's method Equal(T) bool, or -1
+	onPointer bool // the method has a pointer receiver
+	plain     bool // no Equal method can be reached: reflect.DeepEqual compares it the same way
+}
+
+var infos sync.Map // reflect.Type to typeInfo
+
+func infoOf(t reflect.Type) typeInfo {
+	if info, ok := infos.Load(t); ok {
+		return info.(typeInfo)
+	}
+	info := typeInfo{method: -1}
+	for _, recv := range []reflect.Type{t, reflect.PointerTo(t)} {
+		if i, ok := equalMethod(recv, t); ok {
+			info.method, info.onPointer = i, recv != t
+			break
+		}
+	}
+	info.plain = info.method < 0 && plain(t, map[reflect.Type]bool{})
+	infos.Store(t, info)
+	return info
+}
+
+// equalMethod returns the index of recv's method Equal(t) bool, if it has one.
+func equalMethod(recv, t reflect.Type) (int, bool) {
+	if recv.Kind() == reflect.Interface {
+		return 0, false
+	}
+	m, ok := recv.MethodByName("Equal")
+	if !ok {
+		return 0, false
+	}
+	mt := m.Type // the receiver is its first parameter
+	if mt.NumIn() != 2 || mt.In(1) != t || mt.NumOut() != 1 || mt.Out(0).Kind() != reflect.Bool {
+		return 0, false
+	}
+	return m.Index, true
+}
+
+// plain reports whether no value of type t can hold, at any level, a value
+// compared with an Equal method. Interfaces aren't plain: they can hold
+// anything. Map keys don't count: they are looked up with ==, as in
+// reflect.DeepEqual. Types in seen are being checked further up, and are
+// taken as plain: a recursive type adds no type of its own.
+func plain(t reflect.Type, seen map[reflect.Type]bool) bool {
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
 	if t.Kind() == reflect.Interface {
-		return nil, false
+		return false
 	}
-	for _, recv := range []reflect.Value{v, v.Addr()} {
-		m := recv.MethodByName("Equal")
-		if !m.IsValid() {
-			continue
-		}
-		mt := m.Type()
-		if mt.NumIn() == 1 && mt.In(0) == t && mt.NumOut() == 1 && mt.Out(0).Kind() == reflect.Bool {
-			return func(other reflect.Value) bool { return m.Call([]reflect.Value{other})[0].Bool() }, true
+	for _, recv := range []reflect.Type{t, reflect.PointerTo(t)} {
+		if _, ok := equalMethod(recv, t); ok {
+			return false
 		}
 	}
-	return nil, false
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		return plain(t.Elem(), seen)
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if !plain(t.Field(i).Type, seen) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func nilPointer(v reflect.Value) bool { return v.Kind() == reflect.Pointer && v.IsNil() }
