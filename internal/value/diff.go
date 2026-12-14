@@ -162,8 +162,13 @@ func (d *differ) walkString(path, a, b string) {
 }
 
 // describe formats v for a Difference, shortened to maxShown characters.
+// Unlike Format, it shows the value behind a non-nil pointer, not its
+// address: an assertion's values belong to the test's goroutine.
 func describe(v any) string {
 	s := Format(v)
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && !rv.IsNil() {
+		s = "&" + Format(rv.Elem().Interface())
+	}
 	if r := []rune(s); len(r) > maxShown {
 		return string(r[:maxShown]) + "…"
 	}

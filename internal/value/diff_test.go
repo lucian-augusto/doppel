@@ -16,6 +16,11 @@ type server struct {
 	Next  *server
 }
 
+// version compares through its pointer, ignoring Minor.
+type version struct{ Major, Minor int }
+
+func (v *version) Equal(o *version) bool { return v.Major == o.Major }
+
 func TestDiff(t *testing.T) {
 	utc := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -70,8 +75,14 @@ func TestDiff(t *testing.T) {
 		{
 			"nil pointer",
 			&server{},
-			&server{Next: &server{}},
-			[]string{".Next: actual (*value.server)(nil), expected (*value.server)("},
+			&server{Next: &server{Name: "n"}},
+			[]string{`.Next: actual (*value.server)(nil), expected &value.server{Name:"n"`},
+		},
+		{
+			"pointer with an Equal method",
+			struct{ P *version }{&version{1, 0}},
+			struct{ P *version }{&version{2, 0}},
+			[]string{".P: actual &value.version{Major:1, Minor:0}, expected &value.version{Major:2, Minor:0}"},
 		},
 		{"interfaces of different types", []any{1}, []any{"1"}, []string{`[0]: actual 1 (int), expected "1" (string)`}},
 		{
