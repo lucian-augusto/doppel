@@ -9,6 +9,12 @@ versions may contain breaking changes; they will be listed here.
 
 ### Added
 
+- **Package `assert`**, for any value, mocked or not: `Equal`, `NotEqual`, `Same`,
+  `NotSame`, `True`, `False`, `Nil`, `NotNil`, `Zero`, `NotZero`, `NoError`, `Error`,
+  `ErrorIs`, `ErrorContains`, `ErrorAs` and `That`, which takes a matcher from package
+  `match`. The value being checked comes first; a failed assertion stops the test and
+  reports at its line. `Equal` compares like `match.Eq` and lists the paths that
+  differ.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the
   coming assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
   and the rest, under the same names. `mock.Matcher` is now an alias of

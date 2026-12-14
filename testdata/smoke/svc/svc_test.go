@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lucian-augusto/doppel/assert"
 	"github.com/lucian-augusto/doppel/clock"
 	"github.com/lucian-augusto/doppel/match"
 	"github.com/lucian-augusto/doppel/mock"
@@ -27,12 +28,11 @@ func TestFetchWithInjectedMocks(t *testing.T) {
 	repo.When().PutMatching(match.Any[context.Context](), match.Eq("u"), saved).Return(nil)
 
 	n, err := c.Fetch(t.Context(), "u")
-	if n != 42 || err != nil || saved.Last() != 42 || c.Timeout != time.Second {
-		t.Fatalf("Fetch = %d, %v; saved %d; timeout %s", n, err, saved.Last(), c.Timeout)
-	}
-	if got := tr.Calls().RoundTrip()[0].P0.URL.String(); got != "u" {
-		t.Errorf("url = %q", got)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, n, 42)
+	assert.Equal(t, saved.Last(), 42)
+	assert.Equal(t, c.Timeout, time.Second)
+	assert.Equal(t, tr.Calls().RoundTrip()[0].P0.URL.String(), "u")
 }
 
 func TestEmbeddedAndOddSignatures(t *testing.T) {

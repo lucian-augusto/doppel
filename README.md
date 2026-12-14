@@ -197,6 +197,39 @@ func TestRetry_BacksOffExponentially(t *testing.T) {
 
 See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an expiring cache.
 
+## Assertions
+
+Package `assert` checks any value, mocked or not. The value being checked comes
+first, then what it should be; a failed assertion stops the test, like `t.Fatal`.
+
+```go
+func TestCheckout(t *testing.T) {
+	order, err := svc.Checkout("o-1")
+	assert.NoError(t, err)
+	assert.Equal(t, order.Total, 150)
+	assert.True(t, order.Paid)
+	assert.That(t, order.ID, match.HasPrefix("o-")) // the same matchers as stubs
+}
+```
+
+A failure names the paths that differ, at the assertion's line:
+
+```
+checkout_test.go:14: assert.Equal: values differ at 2 paths
+    .Name: actual "biling", expected "billing"
+    .Ports[1]: actual 9091, expected 9090
+```
+
+- Values: `Equal`, `NotEqual`, `True`, `False`, `Nil`, `NotNil`, `Zero`, `NotZero`.
+  `Equal` takes two values of the same type, and uses a type's `Equal` method where it
+  has one, so two `time.Time` values for the same instant are equal.
+- Identity: `Same` and `NotSame` check that two pointers point to the same object,
+  like JUnit's `assertSame`, where `Equal` compares the values they point to.
+- Errors: `NoError`, `Error`, `ErrorIs`, `ErrorContains`, and `ErrorAs`, which returns
+  the typed error. `Nil` and `NoError` explain an interface holding a nil pointer,
+  which is not nil in Go.
+- Anything else: `That(t, value, matcher)` with a matcher from package `match`.
+
 ## Features
 
 - **Strict by default**: unexpected calls and unused stubs fail the test.
