@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"runtime"
 	"strings"
 	"testing"
@@ -94,6 +95,13 @@ func TestAssertions(t *testing.T) {
 			"Equal limits paths",
 			func(t testing.TB) { Equal(t, make([]int, 12), []int{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}) },
 			"assert.Equal: values differ at 12 paths\n[0]: actual 0, expected 1\n",
+		},
+		{
+			"Equal with NaN keys",
+			func(t testing.TB) { Equal(t, map[float64]int{math.NaN(): 1}, map[float64]int{math.NaN(): 1}) },
+			"assert.Equal: values differ at 2 paths\n" +
+				"[NaN]: actual 1, expected no entry\n" +
+				"[NaN]: actual no entry, expected 1",
 		},
 		{"NotEqual", func(t testing.TB) { NotEqual(t, "a", "b") }, ""},
 		{

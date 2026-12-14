@@ -2,6 +2,7 @@ package value
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,12 @@ func TestDiff(t *testing.T) {
 				".at: actual time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC), " +
 					"expected time.Date(2026, time.December, 14, 12, 0, 1, 0, time.UTC)",
 			},
+		},
+		{
+			"NaN keys never match",
+			map[float64]int{math.NaN(): 1},
+			map[float64]int{math.NaN(): 2},
+			[]string{"[NaN]: actual 1, expected no entry", "[NaN]: actual no entry, expected 2"},
 		},
 		{"same instant", server{at: utc}, server{at: utc.In(time.FixedZone("BRT", -3*60*60))}, nil},
 		{"through pointers", &server{Next: &server{Name: "a"}}, &server{Next: &server{Name: "b"}},

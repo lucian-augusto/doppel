@@ -106,27 +106,36 @@ func (d *differ) walk(path string, a, b reflect.Value) {
 }
 
 func (d *differ) walkMap(path string, a, b reflect.Value) {
-	keys := a.MapKeys()
-	for _, k := range b.MapKeys() {
+	// Each map's own values are read by iterating, never by looking a key up:
+	// a key not equal to itself, like NaN, can't be found even in its own map.
+	type entry struct {
+		key, val reflect.Value
+		inA      bool
+	}
+	var entries []entry
+	for k, v := range a.Seq2() {
+		entries = append(entries, entry{k, v, true})
+	}
+	for k, v := range b.Seq2() {
 		if !a.MapIndex(k).IsValid() {
-			keys = append(keys, k)
+			entries = append(entries, entry{k, v, false})
 		}
 	}
-	slices.SortFunc(
-		keys,
-		func(x, y reflect.Value) int { return strings.Compare(Format(x.Interface()), Format(y.Interface())) },
-	)
-	for _, k := range keys {
-		p := path + "[" + Format(k.Interface()) + "]"
-		va, vb := a.MapIndex(k), b.MapIndex(k)
-		switch {
-		case !va.IsValid():
-			d.add(p, "no entry", describe(vb.Interface()))
-		case !vb.IsValid():
-			d.add(p, describe(va.Interface()), "no entry")
-		default:
-			d.walk(p, addressable(va), addressable(vb))
+	slices.SortStableFunc(entries, func(x, y entry) int {
+		return strings.Compare(Format(x.key.Interface()), Format(y.key.Interface()))
+	})
+	for _, e := range entries {
+		p := path + "[" + Format(e.key.Interface()) + "]"
+		if !e.inA {
+			d.add(p, "no entry", describe(e.val.Interface()))
+			continue
 		}
+		vb := b.MapIndex(e.key)
+		if !vb.IsValid() {
+			d.add(p, describe(e.val.Interface()), "no entry")
+			continue
+		}
+		d.walk(p, addressable(e.val), addressable(vb))
 	}
 }
 
