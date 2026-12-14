@@ -25,6 +25,17 @@
 // block goes on; at the end, the test stops with every failure. Other
 // failures keep testing.T's rules: a helper's Fatal stops the block.
 //
+// # Waiting
+//
+// Eventually checks that a condition becomes true within a timeout, for work
+// done in the background, and Never that it stays false for a while. Both
+// wait with the time package, so inside clock.Test they run instantly:
+//
+//	clock.Test(t, func(t *testing.T) {
+//		go worker.Handle(msg)
+//		assert.Eventually(t, func() bool { return store.Has(msg.ID) }, time.Minute)
+//	})
+//
 // # Equal and Same
 //
 // Equal compares values: two different pointers to equal structs are Equal.

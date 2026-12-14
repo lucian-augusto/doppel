@@ -12,11 +12,13 @@ versions may contain breaking changes; they will be listed here.
 - **Package `assert`**, for any value, mocked or not: `Equal`, `NotEqual`, `Same`,
   `NotSame`, `True`, `False`, `Nil`, `NotNil`, `Zero`, `NotZero`, `NoError`, `Error`,
   `ErrorIs`, `ErrorContains`, `ErrorAs`, `Len`, `Empty`, `NotEmpty`, `Contains`,
-  `ContainsKey`, `ElementsMatch`, `Panics`, `PanicsWith` and `That`, which takes a
-  matcher from package `match`. The value being checked comes first; a failed
-  assertion stops the test and reports at its line. `Equal` compares like `match.Eq`
-  and lists the paths that differ. `Len`, `Empty` and `NotEmpty` look inside
-  interfaces, so they work on decoded JSON and `map[string]any`, where null is empty.
+  `ContainsKey`, `ElementsMatch`, `Panics`, `PanicsWith`, `Eventually`, `Never` and
+  `That`, which takes a matcher from package `match`. The value being checked comes
+  first; a failed assertion stops the test and reports at its line. `Eventually` and
+  `Never` wait with the `time` package, so they run instantly inside `clock.Test`.
+  `Equal` compares like `match.Eq` and lists the paths that differ. `Len`, `Empty` and
+  `NotEmpty` look inside interfaces, so they work on decoded JSON and
+  `map[string]any`, where null is empty.
   `assert.All` checks several things at once, like JUnit's `assertAll`: inside it,
   assertions record their failures and go on, and the test stops at the end with all
   of them. A `t.Fatal` from anything else, such as a helper, still stops the block, and
