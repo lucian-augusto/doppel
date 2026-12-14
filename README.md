@@ -228,7 +228,29 @@ checkout_test.go:14: assert.Equal: values differ at 2 paths
 - Errors: `NoError`, `Error`, `ErrorIs`, `ErrorContains`, and `ErrorAs`, which returns
   the typed error. `Nil` and `NoError` explain an interface holding a nil pointer,
   which is not nil in Go.
+- Collections: `Len`, `Empty`, `NotEmpty`, `Contains`, `ContainsKey`, and
+  `ElementsMatch`, which ignores order and lists what's missing and what's unexpected.
+- Panics: `Panics`, which returns the panic's value, and `PanicsWith(t, f, matcher)`.
 - Anything else: `That(t, value, matcher)` with a matcher from package `match`.
+
+To see every failure at once instead of stopping at the first, group the checks
+in `assert.All`, like JUnit's `assertAll`:
+
+```go
+assert.All(t, func(t testing.TB) {
+	assert.Equal(t, resp.StatusCode, 200)
+	assert.That(t, body, match.ContainsSubstring(`"ok":true`))
+	assert.ElementsMatch(t, tags, []string{"a", "b"})
+})
+```
+
+```
+api_test.go:18: assert.All: 2 assertions failed
+    api_test.go:19: assert.Equal: actual 404, expected 200
+    api_test.go:21: assert.ElementsMatch: elements differ
+        missing: "b"
+        unexpected: "c"
+```
 
 ## Features
 

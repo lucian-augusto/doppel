@@ -18,6 +18,12 @@
 //	    .Name: actual "biling", expected "billing"
 //	    .Ports[1]: actual 9091, expected 9090
 //
+// # Several checks at once
+//
+// All groups assertions that should all be checked even when some fail, like
+// JUnit's assertAll: inside its block, a failed assertion is recorded and the
+// block goes on; at the end, the test stops with every failure.
+//
 // # Equal and Same
 //
 // Equal compares values: two different pointers to equal structs are Equal.

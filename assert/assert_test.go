@@ -18,11 +18,19 @@ import (
 type fakeT struct {
 	testing.TB
 	msg     string
+	errors  []string // from Error, which doesn't stop
 	failed  bool
 	helpers int
 }
 
 func (f *fakeT) Helper() { f.helpers++ }
+
+func (f *fakeT) Error(args ...any) {
+	f.failed = true
+	f.errors = append(f.errors, fmt.Sprint(args...))
+}
+
+func (f *fakeT) Failed() bool { return f.failed }
 
 func (f *fakeT) Fatal(args ...any) {
 	f.failed = true

@@ -1,0 +1,152 @@
+package assert
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// lineAfter returns the line after the one calling it, to locate failures.
+func lineAfter() int {
+	_, _, line, _ := runtime.Caller(1)
+	return line + 1
+}
+
+func TestAllCollectsFailures(t *testing.T) {
+	var first, second int
+	reached := false
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			first = lineAfter()
+			Equal(t, 1, 2)
+			True(t, true) // passes: not reported
+			second = lineAfter()
+			True(t, false)
+			reached = true
+		})
+	})
+	want := fmt.Sprintf("assert.All: 2 assertions failed\n"+
+		"all_test.go:%d: assert.Equal: actual 1, expected 2\n"+
+		"all_test.go:%d: assert.True: actual false", first, second)
+	if f.msg != want {
+		t.Errorf("failure:\n%s\nwant:\n%s", f.msg, want)
+	}
+	if !reached {
+		t.Error("the block stopped at a failure")
+	}
+}
+
+func TestAllPasses(t *testing.T) {
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			Equal(t, 1, 1)
+			NotEmpty(t, "x")
+		})
+	})
+	if f.failed {
+		t.Errorf("failed: %s", f.msg)
+	}
+}
+
+// Multi-line failures are indented under their location.
+func TestAllIndentsDiffs(t *testing.T) {
+	var line int
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			line = lineAfter()
+			Equal(t, server{Name: "a", Ports: []int{1}}, server{Name: "b", Ports: []int{2}})
+		})
+	})
+	want := fmt.Sprintf("assert.All: 1 assertion failed\n"+
+		"all_test.go:%d: assert.Equal: values differ at 2 paths\n"+
+		"    .Name: actual \"a\", expected \"b\"\n"+
+		"    .Ports[0]: actual 1, expected 2", line)
+	if f.msg != want {
+		t.Errorf("failure:\n%s\nwant:\n%s", f.msg, want)
+	}
+}
+
+// checkPort is a test helper: its failures belong to its caller.
+func checkPort(t testing.TB, port int) {
+	t.Helper()
+	Equal(t, port, 8080)
+}
+
+func TestAllLocatesHelpersCallers(t *testing.T) {
+	var line int
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			line = lineAfter()
+			checkPort(t, 9090)
+		})
+	})
+	if want := fmt.Sprintf("all_test.go:%d: assert.Equal", line); !strings.Contains(f.msg, want) {
+		t.Errorf("failure:\n%s\nwant it located at %s", f.msg, want)
+	}
+}
+
+// Inside the block, t.Fatal and t.Errorf record and go on; FailNow stops
+// the block, and All reports.
+func TestAllTestingMethods(t *testing.T) {
+	reached, stopped := false, true
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			t.Fatal("fatal", 1)
+			t.Errorf("error %d", 2)
+			reached = true
+			t.FailNow()
+			stopped = false
+		})
+	})
+	for _, want := range []string{"assert.All: 3 assertions failed", ": fatal 1", ": error 2", ": failed"} {
+		if !strings.Contains(f.msg, want) {
+			t.Errorf("failure:\n%s\nwant it to contain %q", f.msg, want)
+		}
+	}
+	if !reached || !stopped {
+		t.Errorf("reached after Fatal = %v, stopped at FailNow = %v; want true, true", reached, stopped)
+	}
+}
+
+// A panic in the block is reported after the failures found before it.
+func TestAllPanic(t *testing.T) {
+	var recovered any
+	f := run(func(t testing.TB) {
+		defer func() { recovered = recover() }()
+		All(t, func(t testing.TB) {
+			Equal(t, 1, 2)
+			panic("boom")
+		})
+	})
+	if recovered == nil || recovered != "boom" {
+		t.Errorf("recovered %v, want the block's panic", recovered)
+	}
+	if len(f.errors) != 1 || !strings.Contains(f.errors[0], "assert.All: all_test.go:") ||
+		!strings.Contains(f.errors[0], "assert.Equal: actual 1, expected 2") {
+		t.Errorf("errors = %q, want the failure before the panic", f.errors)
+	}
+}
+
+func TestAllNested(t *testing.T) {
+	f := run(func(t testing.TB) {
+		All(t, func(t testing.TB) {
+			All(t, func(t testing.TB) {
+				False(t, true)
+				False(t, true)
+			})
+			True(t, false)
+		})
+	})
+	if !strings.HasPrefix(f.msg, "assert.All: 2 assertions failed\nall_test.go:") ||
+		!strings.Contains(f.msg, ": assert.All: 2 assertions failed\n    all_test.go:") {
+		t.Errorf("failure:\n%s\nwant the inner All's failures nested in the outer one", f.msg)
+	}
+}
+
+// The real thing: All on a *testing.T reports through Fatal.
+func TestAllOnTestingT(t *testing.T) {
+	All(t, func(t testing.TB) {
+		Equal(t, 1, 1)
+	})
+}
