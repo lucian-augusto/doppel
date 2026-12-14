@@ -15,23 +15,41 @@ import (
 // pointer: the value behind it may be in use by another goroutine (a context
 // being cancelled, say), and reading it would race.
 func Format(v any) string {
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer && rv.IsNil() {
+		return fmt.Sprintf("(%T)(nil)", v) // before calling methods such as Error on it
+	}
 	switch x := v.(type) {
 	case nil:
 		return "nil"
 	case context.Context:
 		return "context.Context"
 	case error:
-		return fmt.Sprintf("error(%q)", x.Error())
+		return formatError(x)
 	case string:
 		return strconv.Quote(x)
 	}
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Pointer {
-		if rv.IsNil() {
-			return fmt.Sprintf("(%T)(nil)", v)
-		}
+	if reflect.ValueOf(v).Kind() == reflect.Pointer {
 		return fmt.Sprintf("(%T)(%p)", v, v)
 	}
 	return fmt.Sprintf("%#v", v)
+}
+
+// formatError describes err without letting its Error method crash the
+// failure message: it isn't called on a nil map, slice, func or channel,
+// which would usually panic, and a panic is reported instead.
+func formatError(err error) (s string) {
+	switch rv := reflect.ValueOf(err); rv.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		if rv.IsNil() {
+			return fmt.Sprintf("(%T)(nil)", err)
+		}
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			s = fmt.Sprintf("%T(<Error panicked: %v>)", err, r)
+		}
+	}()
+	return fmt.Sprintf("error(%q)", err.Error())
 }
 
 // Equal reports whether a and b hold the same value. It compares like
@@ -53,10 +71,24 @@ func Equal(a, b any) bool {
 	return equal(addressable(va), addressable(vb), map[visit]bool{})
 }
 
-// visit is a pair of references being compared, so cyclic values end.
+// visit is a pair of references being compared, so cyclic values end and
+// shared ones are compared once. A slice is a view of its array, so its
+// length is part of it: a longer slice of the same array is another
+// comparison.
 type visit struct {
-	a, b unsafe.Pointer
-	typ  reflect.Type
+	a, b       unsafe.Pointer
+	typ        reflect.Type
+	aLen, bLen int
+}
+
+// visitOf returns the visit for a and b, pointers, maps or slices of the
+// same type.
+func visitOf(a, b reflect.Value) visit {
+	v := visit{a: a.UnsafePointer(), b: b.UnsafePointer(), typ: a.Type()}
+	if a.Kind() == reflect.Slice {
+		v.aLen, v.bLen = a.Len(), b.Len()
+	}
+	return v
 }
 
 // equal compares two values of the same type. Both are addressable and
@@ -85,7 +117,7 @@ func equal(a, b reflect.Value, seen map[visit]bool) bool {
 		if a.Kind() == reflect.Slice && a.Len() != b.Len() {
 			return false
 		}
-		v := visit{a.UnsafePointer(), b.UnsafePointer(), a.Type()}
+		v := visitOf(a, b)
 		if v.a == v.b || seen[v] {
 			return true
 		}

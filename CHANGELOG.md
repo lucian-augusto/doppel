@@ -9,6 +9,12 @@ versions may contain breaking changes; they will be listed here.
 
 ### Added
 
+- **Package `assert`**, for any value, mocked or not: `Equal`, `NotEqual`, `Same`,
+  `NotSame`, `True`, `False`, `Nil`, `NotNil`, `Zero`, `NotZero`, `NoError`, `Error`,
+  `ErrorIs`, `ErrorContains`, `ErrorAs` and `That`, which takes a matcher from package
+  `match`. The value being checked comes first; a failed assertion stops the test and
+  reports at its line. `Equal` compares like `match.Eq` and lists the paths that
+  differ.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the
   coming assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
   and the rest, under the same names. `mock.Matcher` is now an alias of
@@ -35,6 +41,10 @@ versions may contain breaking changes; they will be listed here.
 
 ### Fixed
 
+- **Failure messages no longer panic on an error holding nil.** Describing an
+  argument such as a nil `*MyError`, or a nil slice-based multi-error, passed as an
+  `error` called its `Error` method, which could panic; it is now shown as
+  `(*MyError)(nil)`. An `Error` method that panics is reported instead of crashing.
 - **`doppel gen` finds the source of cgo files built with `-trimpath` in another
   checkout** ([#35]). The build cache shares the go tool's rewritten copies of cgo
   files between checkouts, and a copy still names the first checkout's file, so
