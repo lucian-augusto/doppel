@@ -41,9 +41,14 @@ versions may contain breaking changes; they will be listed here.
 
 ### Fixed
 
-- **Failure messages no longer panic on an error holding a nil pointer.** Describing
-  an argument such as a nil `*MyError` passed as an `error` called its `Error` method,
-  which could panic; it is now shown as `(*MyError)(nil)`.
+- **Failure messages no longer panic on an error holding nil.** Describing an
+  argument such as a nil `*MyError`, or a nil slice-based multi-error, passed as an
+  `error` called its `Error` method, which could panic; it is now shown as
+  `(*MyError)(nil)`. An `Error` method that panics is reported instead of crashing.
+- **`doppel gen` finds the source of cgo files built with `-trimpath` in another
+  checkout** ([#35]). The build cache shares the go tool's rewritten copies of cgo
+  files between checkouts, and a copy still names the first checkout's file, so
+  interfaces declared in cgo files were refused in the others.
 - **`doppel gen -i` refuses interfaces of other packages that don't exist in every
   build** ([#27]): those declared in a file limited to some operating systems,
   architectures or build tags, whose mocks compiled where they were generated but
@@ -163,5 +168,6 @@ The first release. Requires Go 1.26 or newer.
 [0.3.0]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...v0.2.0
 [#8]: https://github.com/lucian-augusto/doppel/issues/8
+[#35]: https://github.com/lucian-augusto/doppel/issues/35
 [#27]: https://github.com/lucian-augusto/doppel/issues/27
 [0.1.0]: https://github.com/lucian-augusto/doppel/releases/tag/v0.1.0

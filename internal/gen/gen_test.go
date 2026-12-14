@@ -535,11 +535,15 @@ func TestSourceFileOfCgoCopy(t *testing.T) {
 	tests := []struct {
 		line, want string
 	}{
-		{filepath.ToSlash(src), src},                                // as built without -trimpath
-		{"example.com/mod/pkg/iface.go", src},                       // trimmed in the main module
-		{"example.com/mod@v1.2.3/pkg/iface.go", src},                // trimmed in a dependency
-		{"example.com/mod/pkg/other.go", ""},                        // not one of the package's files
-		{filepath.ToSlash(filepath.Join(dir, "x", "iface.go")), ""}, // absolute: must match exactly
+		{filepath.ToSlash(src), src},                                 // as built without -trimpath
+		{"example.com/mod/pkg/iface.go", src},                        // trimmed in the main module
+		{"example.com/mod@v1.2.3/pkg/iface.go", src},                 // trimmed in a dependency
+		{"example.com/mod/pkg/other.go", ""},                         // not one of the package's files
+		{filepath.ToSlash(filepath.Join(dir, "x", "iface.go")), src}, // from another checkout sharing the cache (#35)
+		{
+			filepath.ToSlash(filepath.Join(dir, "x", "other.go")),
+			"",
+		}, // from another checkout, not a file of the package
 	}
 	for _, tt := range tests {
 		fset := token.NewFileSet()
