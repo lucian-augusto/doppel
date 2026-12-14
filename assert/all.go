@@ -61,11 +61,12 @@ func All(t testing.TB, block func(t testing.TB)) {
 // registered, say, or from a goroutine still running.
 type collector struct {
 	testing.TB
-	mu       sync.Mutex
-	failures []string
-	helpers  map[string]bool // functions that called Helper, skipped when locating a failure
-	stop     *ending         // why the block is stopping, set by FailNow and SkipNow
-	done     bool            // All has reported
+	mu        sync.Mutex
+	failures  []string
+	helpers   map[string]bool // functions that called Helper, skipped when locating a failure
+	stop      *ending         // why the block is stopping, set by FailNow and SkipNow
+	done      bool            // All has reported
+	cleanupAt string          // where the running cleanup was registered
 }
 
 // finish marks All as having reported and returns the failures to report.
@@ -194,21 +195,8 @@ func (c *collector) Failed() bool {
 // collector itself or a helper. Once All has reported, it reports the
 // failure to the test instead, and returns true.
 func (c *collector) record(msg string) (late bool) {
-	pcs := make([]uintptr, 64)
-	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
 	c.mu.Lock()
-	loc := "unknown location"
-	for {
-		f, more := frames.Next()
-		if !c.helpers[f.Function] && !strings.Contains(f.Function, "assert.(*collector).") {
-			loc = fmt.Sprintf("%s:%d", filepath.Base(f.File), f.Line)
-			break
-		}
-		if !more {
-			break
-		}
-	}
-	failure := loc + ": " + strings.ReplaceAll(msg, "\n", "\n    ")
+	failure := c.locate() + ": " + strings.ReplaceAll(msg, "\n", "\n    ")
 	late = c.done
 	if !late {
 		c.failures = append(c.failures, failure)
@@ -218,6 +206,49 @@ func (c *collector) record(msg string) (late bool) {
 		c.TB.Error("assert.All: " + failure)
 	}
 	return late
+}
+
+// Cleanup registers f with the test. A failure in f is located where Cleanup
+// was called, such as the line that made a mock, as testing.T does.
+func (c *collector) Cleanup(f func()) {
+	c.mu.Lock()
+	at := c.locate()
+	c.mu.Unlock()
+	c.TB.Cleanup(func() { c.runCleanup(at, f) })
+}
+
+// runCleanup runs f, with failures in it located at at.
+func (c *collector) runCleanup(at string, f func()) {
+	c.mu.Lock()
+	outer := c.cleanupAt
+	c.cleanupAt = at
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.cleanupAt = outer
+		c.mu.Unlock()
+	}()
+	f()
+}
+
+// locate returns the location of the first caller that isn't the collector
+// itself or a helper. When all of them are, up to a cleanup the block
+// registered, it is where the cleanup was registered. c.mu must be held.
+func (c *collector) locate() string {
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
+	for {
+		f, more := frames.Next()
+		switch {
+		case strings.HasSuffix(f.Function, "assert.(*collector).runCleanup"):
+			return c.cleanupAt
+		case !c.helpers[f.Function] && !strings.Contains(f.Function, "assert.(*collector)."):
+			return fmt.Sprintf("%s:%d", filepath.Base(f.File), f.Line)
+		}
+		if !more {
+			return "unknown location"
+		}
+	}
 }
 
 // sprint formats like testing.T's Error and Fatal: with spaces between

@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -478,8 +479,10 @@ func (c *cleanupT) Fatal(args ...any) { c.Error(args...) }
 // All has reported: an unmet one still fails the test.
 func TestUnmetExpectationInsideAll(t *testing.T) {
 	ct := &cleanupT{TB: t}
+	var line int
 	assert.All(ct, func(t testing.TB) {
-		s := NewMockStream(t)
+		_, _, line, _ = runtime.Caller(0)
+		s := NewMockStream(t)               // the line the failure is reported at
 		s.When().Close().Return(nil).Once() // never called
 	})
 	if len(ct.errors) != 0 {
@@ -488,9 +491,9 @@ func TestUnmetExpectationInsideAll(t *testing.T) {
 	for i := len(ct.cleanups) - 1; i >= 0; i-- {
 		ct.cleanups[i]()
 	}
-	if len(ct.errors) != 1 || !strings.HasPrefix(ct.errors[0], "assert.All: ") ||
-		!strings.Contains(ct.errors[0], "Close") {
-		t.Errorf("errors = %q, want the unmet Close", ct.errors)
+	want := fmt.Sprintf("assert.All: gentest_test.go:%d: doppel: ", line+1)
+	if len(ct.errors) != 1 || !strings.HasPrefix(ct.errors[0], want) || !strings.Contains(ct.errors[0], "Close") {
+		t.Errorf("errors = %q, want the unmet Close, at %q", ct.errors, want)
 	}
 }
 
