@@ -298,7 +298,7 @@ func Len[T any](t testing.TB, actual T, n int) {
 	t.Helper()
 	l, ok := length(actual)
 	switch {
-	case nilInterface(actual):
+	case nilInterface(actual) && n != 0:
 		fail(t, "Len", fmt.Sprintf("actual nil %s, expected length %d", typeName[T](), n))
 	case !ok:
 		fail(t, "Len", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
