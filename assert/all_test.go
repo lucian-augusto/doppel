@@ -140,9 +140,10 @@ func TestAllFailNowOnAnotherGoroutine(t *testing.T) {
 	f := run(func(t testing.TB) {
 		All(t, func(t testing.TB) {
 			done := make(chan struct{})
+			failNow := t.FailNow // what this test checks, which vet reports when called directly
 			go func() {
 				defer close(done)
-				t.FailNow() //nolint:govet // what this test checks
+				failNow()
 				stopped = false
 			}()
 			<-done
