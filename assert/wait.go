@@ -17,8 +17,10 @@ const pollInterval = 10 * time.Millisecond
 //	go worker.Handle(msg)
 //	assert.Eventually(t, func() bool { return store.Has(msg.ID) }, time.Second)
 //
-// It waits with the time package, so inside clock.Test no real time passes:
-// the clock jumps from one check to the next, and the test runs instantly.
+// It waits with the time package, so inside clock.Test, while the background
+// work waits on timers, sleeps or channels, no real time passes: the clock
+// jumps from one check to the next, and the test runs instantly. Real I/O,
+// such as a network call, still takes real time.
 // cond runs on the test's goroutine, and should not block.
 func Eventually(t testing.TB, cond func() bool, timeout time.Duration) {
 	t.Helper()
@@ -46,7 +48,8 @@ func Eventually(t testing.TB, cond func() bool, timeout time.Duration) {
 //	assert.Never(t, func() bool { return store.Has(msg.ID) }, time.Second)
 //
 // Never takes the whole duration when it passes: use clock.Test to make that
-// instant, as with Eventually.
+// instant, as with Eventually, when the background work waits on timers,
+// sleeps or channels rather than real I/O.
 func Never(t testing.TB, cond func() bool, duration time.Duration) {
 	t.Helper()
 	start := time.Now()
