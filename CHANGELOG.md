@@ -7,6 +7,15 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Removed
+
+- **The matchers in package `mock`**, such as `mock.Eq` and `mock.Any`, deprecated in
+  v0.4.0. **This breaks code that still uses them:** replace `mock.` with `match.` and
+  import `github.com/lucian-augusto/doppel/match`; the names and behaviour are the
+  same. On v0.4.0, `go fix ./...` does most of it for you before you upgrade.
+  `mock.Matcher` stays, as an alias of `match.Matcher`, so generated mocks keep
+  compiling.
+
 ## [0.4.0] - 2026-12-14
 
 Requires Go 1.26 or newer.
