@@ -7,6 +7,32 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Added
+
+- **Package `match`.** The matchers moved from `mock` to their own package, so the
+  coming assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
+  and the rest, under the same names. `mock.Matcher` is now an alias of
+  `match.Matcher`, so generated mocks keep compiling without regenerating them.
+- **`match.Same(p)`** matches the pointer `p` itself, where `match.Eq(p)` matches any
+  pointer to an equal value: JUnit's `assertSame` next to `assertEquals`, or
+  Mockito's `same()` next to `eq()`.
+
+### Changed
+
+- **`Eq` and `Contains` use a type's `Equal` method.** A value whose type has a method
+  `Equal(T) bool`, such as `time.Time` or `net.IP`, is compared with it, at every level
+  of structs, slices and maps, unexported fields included. Two `time.Time` values for
+  the same instant in different time zones now match, where `reflect.DeepEqual`, used
+  until now, told them apart.
+
+### Deprecated
+
+- **The matchers in package `mock`**, such as `mock.Eq` and `mock.Any`, are aliases of
+  those in package `match`, and will be removed in the next release. `go fix ./...`
+  moves most calls and adds the import; it leaves calls whose type arguments are
+  inferred, such as `mock.Eq("o-1")`, which you rename by hand: replace `mock.` with
+  `match.` and import `github.com/lucian-augusto/doppel/match`.
+
 ### Fixed
 
 - **`doppel gen -i` refuses interfaces of other packages that don't exist in every

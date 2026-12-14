@@ -36,7 +36,7 @@
 // the delay early, with the context's error:
 //
 //	clock.Test(t, func(t *testing.T) {
-//		repo.When().GetMatching(mock.Any[context.Context](), mock.Eq("o-1")).
+//		repo.When().GetMatching(match.Any[context.Context](), match.Eq("o-1")).
 //			Return(order, nil).Delay(time.Minute)
 //		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 //		defer cancel()

@@ -110,8 +110,8 @@ func TestCheckout(t *testing.T) {
 	pay := NewMockPaymentGateway(t)
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100}, nil)
-	pay.When().ChargeMatching(mock.Any[Payment]()).Return(ErrTransient).Times(2)
-	pay.When().ChargeMatching(mock.Any[Payment]()).Return(nil).Once()
+	pay.When().ChargeMatching(match.Any[Payment]()).Return(ErrTransient).Times(2)
+	pay.When().ChargeMatching(match.Any[Payment]()).Return(nil).Once()
 
 	saved := mock.Captor[Order]()
 	repo.When().SaveMatching(saved).Return(nil)
@@ -174,8 +174,8 @@ for hours finish instantly, and durations are exact.
 func TestRetry_BacksOffExponentially(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, mock.Eq("/data")).Return(nil, ErrTemporary).Times(3)
-		f.When().FetchMatching(anyCtx, mock.Eq("/data")).Return([]byte("ok"), nil).Once()
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return(nil, ErrTemporary).Times(3)
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return([]byte("ok"), nil).Once()
 
 		start := time.Now()
 		Retry(t.Context(), f, "/data", 5) // sleeps 1s, 2s, 4s between tries
@@ -202,10 +202,12 @@ See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an e
 - **Strict by default**: unexpected calls and unused stubs fail the test.
   `mock.Lenient()` gives Mockito-style zero-value answers instead.
 - **Exact values or matchers**: `When().Find("o-1")` or
-  `When().FindMatching(mock.HasPrefix("order-"))`. Matchers for strings (`HasPrefix`,
+  `When().FindMatching(match.HasPrefix("order-"))`. Package `match` has matchers for
+  equal values (`Eq`) and the very same pointer (`Same`), strings (`HasPrefix`,
   `ContainsSubstring`, `MatchesRegexp`...), ordered values (`GreaterThan`, `Between`...),
   collections (`HasLength`, `Contains`), errors (`ErrorIs`), and `That` for anything else,
-  combined with `And`, `Or` and `Not`.
+  combined with `And`, `Or` and `Not`. `Eq` uses a type's `Equal` method where it has one,
+  so two `time.Time` values for the same instant match.
 - **Sequential and dynamic answers**: `Times`, `Once`, `AnyTimes`, `Do`.
 - **Argument captors**: `mock.Captor[T]()`.
 - **Verification after the fact**: `Verify().Save(...).Never()`, `Times`,
