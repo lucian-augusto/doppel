@@ -132,7 +132,7 @@ Failures say what went wrong and where:
 checkout.go:52: doppel: unexpected call to MockOrderRepo.Find("o-2")
         called from checkout.go:52
         closest stub (checkout_test.go:16): Find("o-1")
-            arg 0 (orderID): want "o-1", got "o-2"
+            arg 0 (orderID): actual "o-2", expected "o-1"
 ```
 
 ## Injecting mocks

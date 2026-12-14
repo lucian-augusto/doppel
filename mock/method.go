@@ -298,7 +298,7 @@ func (m *Method[A, R]) unexpectedLocked(vals []any, site string) string {
 	fmt.Fprintf(&b, "\n    closest stub (%s): %s", best.site, describeStub(m.name, best.matchers))
 	for i, am := range best.matchers {
 		if !am.matchAny(vals[i]) {
-			fmt.Fprintf(&b, "\n        arg %d (%s): want %s, got %s", i, m.params[i], am, formatValue(vals[i]))
+			fmt.Fprintf(&b, "\n        arg %d (%s): actual %s, expected %s", i, m.params[i], formatValue(vals[i]), am)
 		}
 	}
 	return b.String()
@@ -312,8 +312,8 @@ func (m *Method[A, R]) unmet() []string {
 		if c.count >= c.min {
 			continue
 		}
-		msg := fmt.Sprintf("doppel: missing calls to %s\n    stubbed at %s\n    want %s, got %d",
-			describeStub(m.fullName(), c.matchers), c.site, describeTimes(c.min, c.max), c.count)
+		msg := fmt.Sprintf("doppel: missing calls to %s\n    stubbed at %s\n    actual %s, expected %s",
+			describeStub(m.fullName(), c.matchers), c.site, pluralCalls(c.count), describeTimes(c.min, c.max))
 		if len(m.calls) > 0 {
 			msg += "\n    calls received by " + m.name + ":"
 			for i, inv := range m.calls {
@@ -367,6 +367,6 @@ func (m *Method[A, R]) Verify(args ...ArgMatcher) *Verification {
 
 func (m *Method[A, R]) checkArity(n int) {
 	if n != len(m.params) {
-		panic(fmt.Sprintf("doppel: %s takes %d argument matchers, got %d", m.fullName(), len(m.params), n))
+		panic(fmt.Sprintf("doppel: %s takes %d argument matchers, called with %d", m.fullName(), len(m.params), n))
 	}
 }

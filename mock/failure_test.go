@@ -20,12 +20,12 @@ func TestVerifyFailureMessages(t *testing.T) {
 		{
 			"AtLeast",
 			func(g *greeter) { g.verify(match.Any[string](), match.Any[int]()).AtLeast(3) },
-			[]string{"want at least 3 calls, got 2"},
+			[]string{"actual 2 calls, expected at least 3 calls"},
 		},
 		{
 			"AtMost",
 			func(g *greeter) { g.verify(match.Any[string](), match.Any[int]()).AtMost(1) },
-			[]string{"want at most 1 call, got 2"},
+			[]string{"actual 2 calls, expected at most 1 call"},
 		},
 	}
 	for _, tt := range tests {
@@ -46,7 +46,7 @@ func TestVerifyOnMethodWithoutCalls(t *testing.T) {
 	g := newGreeter(ft, Lenient())
 	g.verify(match.Any[string](), match.Any[int]()).Once()
 	ft.finish()
-	wantError(t, ft, "want exactly 1 call, got 0", "the method received no calls")
+	wantError(t, ft, "actual 0 calls, expected exactly 1 call", "the method received no calls")
 }
 
 func TestMissingCallListsAtMostFiveCalls(t *testing.T) {

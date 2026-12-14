@@ -167,7 +167,7 @@ func TestUnexpectedCallReportsClosestStub(t *testing.T) {
 		`unexpected call to MockGreeter.Greet("alice", 3)`,
 		"called from mock_test.go:",
 		`closest stub (mock_test.go:`, `Greet("alice", 2)`,
-		`arg 1 (times): want 2, got 3`)
+		`arg 1 (times): actual 3, expected 2`)
 }
 
 func TestUnexpectedCallWithNoStubs(t *testing.T) {
@@ -194,7 +194,7 @@ func TestMissingCallReportedAtCleanup(t *testing.T) {
 
 	wantError(t, ft,
 		`missing calls to MockGreeter.Greet("bob", Any[int])`,
-		"want at least 1 call, got 0",
+		"actual 0 calls, expected at least 1 call",
 		`Greet("alice", 1) from mock_test.go:`)
 }
 
@@ -240,7 +240,7 @@ func TestLenientMockStillEnforcesExplicitTimes(t *testing.T) {
 	g.on(match.Eq("bob"), match.Any[int]()).Once()
 	ft.finish()
 
-	wantError(t, ft, "want exactly 1 call, got 0")
+	wantError(t, ft, "actual 0 calls, expected exactly 1 call")
 }
 
 func TestDoReceivesArguments(t *testing.T) {
@@ -297,7 +297,7 @@ func TestVerifyTimes(t *testing.T) {
 	ft.finish()
 	wantError(t, ft,
 		`verification failed for MockGreeter.Greet("bob", Any[int])`,
-		"want exactly 1 call, got 2",
+		"actual 2 calls, expected exactly 1 call",
 		`Greet("bob", 2) from mock_test.go:`)
 }
 
@@ -403,7 +403,7 @@ func TestArityMismatchPanics(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "takes 2 argument matchers, got 1") {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "takes 2 argument matchers, called with 1") {
 			t.Fatalf("recover() = %v", r)
 		}
 	}()

@@ -508,7 +508,8 @@ func TestMockFatalInsideAll(t *testing.T) {
 		reached = true
 		s.When().Close().Return(nil)
 	})
-	if reached || len(ct.errors) != 1 || !strings.Contains(ct.errors[0], "doppel: Get[*gentest.MockStream]: got int") {
+	if reached || len(ct.errors) != 1 ||
+		!strings.Contains(ct.errors[0], "doppel: Get[*gentest.MockStream]: actual int") {
 		t.Errorf("went on = %v, errors = %q; want doppel's Get failure only", reached, ct.errors)
 	}
 }

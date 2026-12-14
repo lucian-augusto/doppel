@@ -146,7 +146,7 @@ func Get[M any](t testing.TB, from any) M {
 		if fields := fieldsHolding(from, mt); len(fields) > 0 {
 			hint = fmt.Sprintf("pass the field that holds the mock: mock.Get[%s](t, x.%s)", mt, fields[0])
 		}
-		t.Fatalf("doppel: Get[%s]: got %T, not a %s (%s)", mt, from, mt, hint)
+		t.Fatalf("doppel: Get[%s]: actual %T, expected a %s (%s)", mt, from, mt, hint)
 		return zero
 	}
 	return v
@@ -361,7 +361,7 @@ func Construct[T any](t testing.TB, ctor any, opts ...Option) (T, *Mocks) {
 	if ct.NumOut() == 0 || ct.NumOut() > 2 || !ct.Out(0).AssignableTo(want) ||
 		(ct.NumOut() == 2 && ct.Out(1) != errorType) {
 		t.Fatalf(
-			"doppel: Construct[%s]: %s has type %s; want a function returning %s or (%s, error)",
+			"doppel: Construct[%s]: %s has type %s, expected a function returning %s or (%s, error)",
 			want,
 			name,
 			ct,

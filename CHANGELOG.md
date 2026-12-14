@@ -7,6 +7,13 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Mock failure messages say "actual" and "expected"**, like package `assert`, in
+  that order: `arg 0 (orderID): actual "o-2", expected "o-1"`, `actual 0 calls,
+  expected exactly 1 call`, `expected order:`. Tests that compare doppel's messages
+  word for word need updating.
+
 ### Removed
 
 - **The matchers in package `mock`**, such as `mock.Eq` and `mock.Any`, deprecated in
