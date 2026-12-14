@@ -41,9 +41,7 @@
 //	pay.When().ChargeMatching(match.That("over 100", func(p Payment) bool { return p.Amount > 100 }))
 //
 // Failure messages show matchers as written, such as HasPrefix("order-").
-// The matchers this package used to provide, such as mock.Eq, are
-// deprecated aliases of those in package match, and will be removed in the
-// next release.
+// Matcher is an alias of match.Matcher.
 //
 // A Captor matches any value and records the arguments of the calls it
 // answered:
