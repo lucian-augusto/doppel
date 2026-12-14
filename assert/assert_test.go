@@ -77,6 +77,12 @@ func run(check func(t testing.TB)) (f *fakeT) {
 
 type myErr struct{ msg string }
 
+// nilMyErr returns a nil *myErr as an error, which is not nil.
+func nilMyErr() error {
+	var e *myErr
+	return e
+}
+
 func (e *myErr) Error() string { return e.msg }
 
 // multiErr's Error panics when it is nil, like most slice errors.
@@ -93,8 +99,10 @@ func (e *wrapErr) Unwrap() error { return e.inner }
 // jsonData is decoded JSON, whose values are interfaces.
 var jsonData = func() map[string]any {
 	var m map[string]any
-	if err := json.Unmarshal([]byte(`{"name":"doppel","count":0,"tags":["a","b"],"meta":{"k":1},"empty":[]}`),
-		&m); err != nil {
+	if err := json.Unmarshal(
+		[]byte(`{"name":"doppel","count":0,"tags":["a","b"],"meta":{"k":1},"empty":[],"errors":null}`),
+		&m,
+	); err != nil {
 		panic(err)
 	}
 	return m
@@ -210,19 +218,19 @@ func TestAssertions(t *testing.T) {
 		{"NotZero", func(t testing.TB) { NotZero(t, "x") }, ""},
 		{"NotZero fails", func(t testing.TB) { NotZero(t, "") }, "assert.NotZero: actual the zero string"},
 		{"Zero of a nil interface", func(t testing.TB) { Zero(t, any(nil)) }, ""},
-		{"Zero of an interface holding zero", func(t testing.TB) { Zero(t, jsonData["count"]) }, ""},
-		{"Zero of an interface holding nil", func(t testing.TB) { Zero(t, any((*int)(nil))) }, ""},
+		{"Zero of a nil error", func(t testing.TB) { Zero(t, error(nil)) }, ""},
 		{
-			"Zero of an interface fails",
-			func(t testing.TB) { Zero(t, jsonData["name"]) },
-			`assert.Zero: actual "doppel", expected the zero string`,
+			"Zero of an interface holding zero",
+			func(t testing.TB) { Zero(t, jsonData["count"]) },
+			"assert.Zero: actual 0 (float64), expected nil interface {}: an interface holding a value is not nil",
 		},
-		{"NotZero of an interface", func(t testing.TB) { NotZero(t, jsonData["name"]) }, ""},
 		{
-			"NotZero of an interface holding zero",
-			func(t testing.TB) { NotZero(t, jsonData["count"]) },
-			"assert.NotZero: actual the zero float64",
+			"Zero of an error holding a nil pointer",
+			func(t testing.TB) { Zero(t, nilMyErr()) },
+			"assert.Zero: actual error holding (*assert.myErr)(nil), expected nil: " + holdsNilNote,
 		},
+		{"NotZero of an interface holding zero", func(t testing.TB) { NotZero(t, jsonData["count"]) }, ""},
+		{"NotZero of an error holding a nil pointer", func(t testing.TB) { NotZero(t, nilMyErr()) }, ""},
 		{
 			"NotZero of a nil interface",
 			func(t testing.TB) { NotZero(t, jsonData["missing"]) },
@@ -320,7 +328,14 @@ func TestAssertions(t *testing.T) {
 		{
 			"Len of a nil interface",
 			func(t testing.TB) { Len(t, jsonData["missing"], 0) },
-			"assert.Len: actual interface {}, which has no length",
+			"assert.Len: actual nil interface {}, expected length 0",
+		},
+		{"Empty of JSON null", func(t testing.TB) { Empty(t, jsonData["errors"]) }, ""},
+		{"Empty of a missing key", func(t testing.TB) { Empty(t, jsonData["missing"]) }, ""},
+		{
+			"NotEmpty of JSON null",
+			func(t testing.TB) { NotEmpty(t, jsonData["errors"]) },
+			"assert.NotEmpty: actual nil interface {}",
 		},
 		{
 			"Empty of an interface holding a number",

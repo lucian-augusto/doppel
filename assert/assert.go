@@ -167,25 +167,36 @@ func NotNil[T any](t testing.TB, actual T) {
 }
 
 // Zero checks that actual is the zero value of its type: 0, "", false, nil,
-// or a struct or array of zero values. For an interface, such as a value
-// from a map[string]any, it checks the value the interface holds: nil, or
-// an interface holding a zero value, is zero.
+// or a struct or array of zero values. The zero value of an interface type,
+// such as error or any, is nil: an interface holding a value, even 0 or a
+// nil pointer, is not zero.
 func Zero[T any](t testing.TB, actual T) {
 	t.Helper()
-	if rv := held(actual); rv.IsValid() && !rv.IsZero() {
-		fail(t, "Zero", fmt.Sprintf("actual %s, expected the zero %s", value.Format(any(actual)), rv.Type()))
+	rv := reflect.ValueOf(&actual).Elem()
+	switch {
+	case rv.IsZero():
+	case rv.Kind() != reflect.Interface:
+		fail(t, "Zero", fmt.Sprintf("actual %s, expected the zero %s", value.Format(any(actual)), typeName[T]()))
+	case nilness(actual) == holdsNil:
+		fail(t, "Zero", fmt.Sprintf("actual %s holding %s, expected nil: %s",
+			typeName[T](), value.Format(any(actual)), holdsNilNote))
+	default:
+		fail(t, "Zero", fmt.Sprintf("actual %s (%s), expected nil %s: an interface holding a value is not nil",
+			value.Format(any(actual)), rv.Elem().Type(), typeName[T]()))
 	}
 }
 
-// NotZero checks that actual is not the zero value of its type. For an
-// interface, it checks the value the interface holds, as Zero does.
+// NotZero checks that actual is not the zero value of its type: for an
+// interface type, that it is not nil.
 func NotZero[T any](t testing.TB, actual T) {
 	t.Helper()
-	switch rv := held(actual); {
-	case !rv.IsValid():
+	rv := reflect.ValueOf(&actual).Elem()
+	switch {
+	case !rv.IsZero():
+	case rv.Kind() == reflect.Interface:
 		fail(t, "NotZero", fmt.Sprintf("actual nil %s", typeName[T]()))
-	case rv.IsZero():
-		fail(t, "NotZero", fmt.Sprintf("actual the zero %s", rv.Type()))
+	default:
+		fail(t, "NotZero", fmt.Sprintf("actual the zero %s", typeName[T]()))
 	}
 }
 
@@ -269,11 +280,13 @@ func That[T any](t testing.TB, actual T, m match.Matcher[T]) {
 // Len checks that actual, a string, slice, array, map or channel, has length
 // n. Any other type fails. For an interface, such as a value from a
 // map[string]any, it checks the value the interface holds; so do Empty and
-// NotEmpty.
+// NotEmpty. A nil interface, such as JSON's null, is empty.
 func Len[T any](t testing.TB, actual T, n int) {
 	t.Helper()
 	l, ok := length(actual)
 	switch {
+	case nilInterface(actual):
+		fail(t, "Len", fmt.Sprintf("actual nil %s, expected length %d", typeName[T](), n))
 	case !ok:
 		fail(t, "Len", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
 	case l != n:
@@ -300,6 +313,8 @@ func NotEmpty[T any](t testing.TB, actual T) {
 	t.Helper()
 	l, ok := length(actual)
 	switch {
+	case nilInterface(actual):
+		fail(t, "NotEmpty", fmt.Sprintf("actual nil %s", typeName[T]()))
 	case !ok:
 		fail(t, "NotEmpty", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
 	case l == 0:
@@ -471,6 +486,12 @@ func canBeNil(k reflect.Kind) bool {
 	return false
 }
 
+// nilInterface tells whether T is an interface type and v is nil.
+func nilInterface[T any](v T) bool {
+	rv := reflect.ValueOf(&v).Elem()
+	return rv.Kind() == reflect.Interface && rv.IsNil()
+}
+
 // held returns v, or the value v holds if T is an interface type. It is
 // invalid for a nil interface.
 func held[T any](v T) reflect.Value {
@@ -482,8 +503,12 @@ func held[T any](v T) reflect.Value {
 }
 
 // length returns the length of v, or of the value it holds if T is an
-// interface type, if that has one.
+// interface type, if that has one. A nil interface, such as JSON's null in
+// a map[string]any, has length 0.
 func length[T any](v T) (int, bool) {
+	if nilInterface(v) {
+		return 0, true
+	}
 	switch rv := held(v); rv.Kind() {
 	case reflect.String, reflect.Slice, reflect.Array, reflect.Map, reflect.Chan:
 		return rv.Len(), true
