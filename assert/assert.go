@@ -74,7 +74,11 @@ func differences(actual, expected any, diffs []value.Difference, more int) strin
 	n := len(diffs) + more
 	fmt.Fprintf(&b, "values differ at %d %s", n, plural(n, "path", "paths"))
 	for _, d := range diffs {
-		fmt.Fprintf(&b, "\n%s: actual %s, expected %s", d.Path, d.Actual, d.Expected)
+		path := d.Path
+		if path == "" {
+			path = "value" // the values themselves, such as their lengths
+		}
+		fmt.Fprintf(&b, "\n%s: actual %s, expected %s", path, d.Actual, d.Expected)
 	}
 	if more > 0 {
 		fmt.Fprintf(&b, "\nand %d more", more)

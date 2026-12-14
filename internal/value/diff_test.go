@@ -89,9 +89,15 @@ func TestDiff(t *testing.T) {
 			"multi-line strings",
 			"line one\nline two\nline three",
 			"line one\nline 2\nline three",
-			[]string{` line 2: actual "line two", expected "line 2"`},
+			[]string{`line 2: actual "line two", expected "line 2"`},
 		},
-		{"missing line", "a\nb", "a\nb\nc", []string{` line 3: actual no line, expected "c"`}},
+		{
+			"line of a nested string",
+			struct{ Body string }{"a\nb"},
+			struct{ Body string }{"a\nc"},
+			[]string{`.Body line 2: actual "b", expected "c"`},
+		},
+		{"missing line", "a\nb", "a\nb\nc", []string{`line 3: actual no line, expected "c"`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

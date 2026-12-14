@@ -9,7 +9,7 @@ import (
 
 // Difference is one place where two values differ.
 type Difference struct {
-	Path     string // such as .Ports[1] or ["key"]; empty for the values themselves
+	Path     string // such as .Ports[1], ["key"] or line 2; empty for the values themselves
 	Actual   string
 	Expected string
 }
@@ -155,7 +155,7 @@ func (d *differ) walkString(path, a, b string) {
 			return "no line"
 		}
 		if i >= len(la) || i >= len(lb) || la[i] != lb[i] {
-			d.add(fmt.Sprintf("%s line %d", path, i+1), line(la), line(lb))
+			d.add(strings.TrimSpace(fmt.Sprintf("%s line %d", path, i+1)), line(la), line(lb))
 			return
 		}
 	}

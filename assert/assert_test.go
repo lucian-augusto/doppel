@@ -103,6 +103,18 @@ func TestAssertions(t *testing.T) {
 				"[NaN]: actual 1, expected no entry\n" +
 				"[NaN]: actual no entry, expected 1",
 		},
+		{
+			"Equal labels the values themselves",
+			func(t testing.TB) { Equal(t, []int{1, 2}, []int{1, 3, 4}) },
+			"assert.Equal: values differ at 2 paths\n" +
+				"value: actual length 2, expected length 3\n" +
+				"[1]: actual 2, expected 3",
+		},
+		{
+			"Equal on multi-line strings",
+			func(t testing.TB) { Equal(t, "a\nb", "a\nc") },
+			"assert.Equal: values differ at 1 path\n" + `line 2: actual "b", expected "c"`,
+		},
 		{"NotEqual", func(t testing.TB) { NotEqual(t, "a", "b") }, ""},
 		{
 			"NotEqual fails",
