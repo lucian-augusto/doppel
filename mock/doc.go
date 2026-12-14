@@ -21,7 +21,7 @@
 //
 //	repo := NewMockOrderRepo(t)
 //	repo.When().Find("o-1").Return(Order{ID: "o-1"}, nil)
-//	repo.When().SaveMatching(mock.Any[Order]()).Return(nil).Once()
+//	repo.When().SaveMatching(match.Any[Order]()).Return(nil).Once()
 //
 // Answers can be fixed (Return), computed from the arguments (Do), limited
 // (Times, Once, AnyTimes) and slowed down (Delay). When several stubs match
@@ -34,26 +34,16 @@
 //
 // # Matchers and captors
 //
-// Matchers describe the arguments a stub or a verification accepts:
+// Matchers describe the arguments a stub or a verification accepts. They
+// live in package match, which assertions share:
 //
-//   - Any value, equal values and custom conditions: Any, Eq, That.
-//
-//   - Strings: HasPrefix, HasSuffix, ContainsSubstring, MatchesRegexp.
-//
-//   - Numbers and other ordered values: GreaterThan, GreaterThanOrEqual,
-//     LessThan, LessThanOrEqual, Between.
-//
-//   - Collections: HasLength, Contains.
-//
-//   - Errors: ErrorIs.
-//
-//   - Combining matchers: And, Or, Not.
-//
-//     repo.When().FindMatching(mock.HasPrefix("order-")).Return(order, nil)
-//     pay.When().ChargeMatching(mock.That("over 100", func(p Payment) bool { return p.Amount > 100 }))
+//	repo.When().FindMatching(match.HasPrefix("order-")).Return(order, nil)
+//	pay.When().ChargeMatching(match.That("over 100", func(p Payment) bool { return p.Amount > 100 }))
 //
 // Failure messages show matchers as written, such as HasPrefix("order-").
-// Implement Matcher for your own.
+// The matchers this package used to provide, such as mock.Eq, are
+// deprecated aliases of those in package match, and will be removed in the
+// next release.
 //
 // A Captor matches any value and records the arguments of the calls it
 // answered:
@@ -69,7 +59,7 @@
 // across mocks. Calls gives typed access to every call's arguments:
 //
 //	repo.Verify().Save(order).Once()
-//	mock.InOrder(t, repo.Verify().Find("o-1"), pay.Verify().ChargeMatching(mock.Any[Payment]()))
+//	mock.InOrder(t, repo.Verify().Find("o-1"), pay.Verify().ChargeMatching(match.Any[Payment]()))
 //	repo.Calls().Find()[0].OrderID
 //
 // # Recorded arguments

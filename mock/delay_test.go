@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"github.com/lucian-augusto/doppel/match"
+
 	"context"
 	"errors"
 	"testing"
@@ -40,7 +42,7 @@ func (f *fetcher) Fetch(ctx context.Context, url string) (string, error) {
 }
 
 func (f *fetcher) on(url string) *Call[fetchArgs, fetchRets] {
-	return f.fetch.Expect(ArgOf(Any[context.Context]()), Value(url))
+	return f.fetch.Expect(ArgOf(match.Any[context.Context]()), Value(url))
 }
 
 func TestDelayWaitsBeforeAnswering(t *testing.T) {
@@ -91,7 +93,7 @@ func TestDelayEndsWhenContextIsCancelled(t *testing.T) {
 func TestDelayWithoutContext(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := newGreeter(t)
-		g.on(Any[string](), Any[int]()).Return(ret("hi", nil)).Delay(time.Minute)
+		g.on(match.Any[string](), match.Any[int]()).Return(ret("hi", nil)).Delay(time.Minute)
 
 		start := time.Now()
 		if got, _ := g.Greet("bob", 1); got != "hi" {

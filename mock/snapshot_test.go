@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"github.com/lucian-augusto/doppel/match"
+
 	"reflect"
 	"sync"
 	"testing"
@@ -49,7 +51,7 @@ func TestRecordedArgumentsKeepTheirContents(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
 	data := Captor[[]byte]()
-	s.on(Eq("k"), data, Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("k"), data, match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	meta := map[string]string{"v": "1"}
@@ -64,7 +66,7 @@ func TestRecordedArgumentsKeepTheirContents(t *testing.T) {
 	if string(call.Data) != "first" || call.Meta["v"] != "1" {
 		t.Errorf("Calls: got %q %v, want first map[v:1]", call.Data, call.Meta)
 	}
-	s.verify(Eq("k"), Eq([]byte("first")), Eq(map[string]string{"v": "1"}))
+	s.verify(match.Eq("k"), match.Eq([]byte("first")), match.Eq(map[string]string{"v": "1"}))
 	ft.finish()
 	if errs := ft.errors(); len(errs) != 0 {
 		t.Errorf("unexpected failures: %v", errs)
@@ -74,8 +76,8 @@ func TestRecordedArgumentsKeepTheirContents(t *testing.T) {
 func TestFailureReportShowsArgumentsAsCalled(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
-	s.on(Eq("other"), Any[[]byte](), Any[map[string]string]()).Return(storeRets{})
-	s.on(Eq("k"), Any[[]byte](), Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("other"), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("k"), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	_ = s.Store("k", buf, nil)
@@ -95,7 +97,7 @@ func TestFailureReportShowsArgumentsAsCalled(t *testing.T) {
 func TestAnswerReceivesArgumentsAsPassed(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
-	s.on(Any[string](), Any[[]byte](), Any[map[string]string]()).Do(func(a storeArgs) storeRets {
+	s.on(match.Any[string](), match.Any[[]byte](), match.Any[map[string]string]()).Do(func(a storeArgs) storeRets {
 		copy(a.Data, "filled")
 		a.Meta["answered"] = "yes"
 		return storeRets{}
@@ -117,7 +119,7 @@ func TestAnswerReceivesArgumentsAsPassed(t *testing.T) {
 func TestRecordAsPassedSharesArguments(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft, RecordAsPassed())
-	s.on(Any[string](), Any[[]byte](), Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Any[string](), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	_ = s.Store("k", buf, nil)
@@ -135,7 +137,7 @@ func TestCallerChangingArgumentsIsNoRace(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
 	data := Captor[[]byte]()
-	s.on(Eq("k"), data, Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("k"), data, match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	meta := map[string]string{"v": "1"}
@@ -159,8 +161,8 @@ func TestCallerChangingArgumentsIsNoRace(t *testing.T) {
 	for range 50 {
 		_ = string(data.Last())
 		_ = string(s.store.Calls()[0].Data)
-		s.verify(Eq("k"), Eq([]byte("first")), Eq(map[string]string{"v": "1"}))
-		s.verify(Eq("absent"), Any[[]byte](), Any[map[string]string]())
+		s.verify(match.Eq("k"), match.Eq([]byte("first")), match.Eq(map[string]string{"v": "1"}))
+		s.verify(match.Eq("absent"), match.Any[[]byte](), match.Any[map[string]string]())
 	}
 	ft.finish()
 	close(stop)

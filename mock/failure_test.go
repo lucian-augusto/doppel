@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"github.com/lucian-augusto/doppel/match"
+
 	"context"
 	"fmt"
 	"strings"
@@ -17,12 +19,12 @@ func TestVerifyFailureMessages(t *testing.T) {
 	}{
 		{
 			"AtLeast",
-			func(g *greeter) { g.verify(Any[string](), Any[int]()).AtLeast(3) },
+			func(g *greeter) { g.verify(match.Any[string](), match.Any[int]()).AtLeast(3) },
 			[]string{"want at least 3 calls, got 2"},
 		},
 		{
 			"AtMost",
-			func(g *greeter) { g.verify(Any[string](), Any[int]()).AtMost(1) },
+			func(g *greeter) { g.verify(match.Any[string](), match.Any[int]()).AtMost(1) },
 			[]string{"want at most 1 call, got 2"},
 		},
 	}
@@ -42,7 +44,7 @@ func TestVerifyFailureMessages(t *testing.T) {
 func TestVerifyOnMethodWithoutCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.verify(Any[string](), Any[int]()).Once()
+	g.verify(match.Any[string](), match.Any[int]()).Once()
 	ft.finish()
 	wantError(t, ft, "want exactly 1 call, got 0", "the method received no calls")
 }
@@ -50,8 +52,8 @@ func TestVerifyOnMethodWithoutCalls(t *testing.T) {
 func TestMissingCallListsAtMostFiveCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(Eq("never"), Any[int]()).Once()
-	g.on(Eq("other"), Any[int]()).AnyTimes()
+	g.on(match.Eq("never"), match.Any[int]()).Once()
+	g.on(match.Eq("other"), match.Any[int]()).AnyTimes()
 	for i := range 7 {
 		_, _ = g.Greet("other", i)
 	}
@@ -66,7 +68,7 @@ func TestMissingCallListsAtMostFiveCalls(t *testing.T) {
 func TestLenientMockStillFailsOnTooManyCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.on(Eq("bob"), Any[int]()).Return(ret("hi", nil)).Once()
+	g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil)).Once()
 	_, _ = g.Greet("bob", 1)
 	_, _ = g.Greet("bob", 2)
 	ft.finish()
@@ -93,7 +95,11 @@ func TestPanicsOnMisuse(t *testing.T) {
 		want string
 	}{
 		{"Use(nil)", func() { Use(nil) }, "Use(nil): pass a typed value"},
-		{"Times(-1)", func() { newGreeter(&fakeT{}).on(Any[string](), Any[int]()).Times(-1) }, "must not be negative"},
+		{
+			"Times(-1)",
+			func() { newGreeter(&fakeT{}).on(match.Any[string](), match.Any[int]()).Times(-1) },
+			"must not be negative",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,7 +130,7 @@ func TestCancelledDelayWithoutErrorResult(t *testing.T) {
 		ping := NewMethod[pingArgs, pingRets](b, "Ping", []string{"ctx"},
 			func(a pingArgs) []any { return []any{a.Ctx} }).
 			WithContext(func(a pingArgs) context.Context { return a.Ctx }, nil)
-		ping.Expect(ArgOf(Any[context.Context]())).Return(pingRets{R0: 42}).Delay(time.Minute)
+		ping.Expect(ArgOf(match.Any[context.Context]())).Return(pingRets{R0: 42}).Delay(time.Minute)
 
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -141,16 +147,16 @@ func TestCancelledDelayWithoutErrorResult(t *testing.T) {
 // A matcher that panics must not leave the mock locked: the panic is the
 // test's failure, and the cleanup checks still run.
 func TestPanickingMatcherDoesNotBlockCleanup(t *testing.T) {
-	broken := That("broken", func(string) bool { panic("matcher bug") })
+	broken := match.That("broken", func(string) bool { panic("matcher bug") })
 	for name, use := range map[string]func(g *greeter){
 		"Invoke": func(g *greeter) {
-			g.on(broken, Any[int]())
+			g.on(broken, match.Any[int]())
 			_, _ = g.Greet("x", 1)
 		},
 		"Verify": func(g *greeter) {
-			g.on(Any[string](), Any[int]()).AnyTimes()
+			g.on(match.Any[string](), match.Any[int]()).AnyTimes()
 			_, _ = g.Greet("x", 1)
-			g.verify(broken, Any[int]())
+			g.verify(broken, match.Any[int]())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

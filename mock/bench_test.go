@@ -1,6 +1,8 @@
 package mock
 
 import (
+	"github.com/lucian-augusto/doppel/match"
+
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +17,7 @@ import (
 
 func BenchmarkCallWithoutSlices(b *testing.B) {
 	g := newGreeter(b)
-	g.on(Any[string](), Any[int]()).AnyTimes().Return(ret("hi", nil))
+	g.on(match.Any[string](), match.Any[int]()).AnyTimes().Return(ret("hi", nil))
 	for b.Loop() {
 		_, _ = g.Greet("bob", 1)
 	}
@@ -29,7 +31,13 @@ func BenchmarkCallWithSlice(b *testing.B) {
 		}{{"copied", nil}, {"RecordAsPassed", []Option{RecordAsPassed()}}} {
 			b.Run(fmt.Sprintf("%dB/%s", size, mode.name), func(b *testing.B) {
 				s := newStore(b, mode.opts...)
-				s.on(Any[string](), Any[[]byte](), Any[map[string]string]()).AnyTimes().Return(storeRets{})
+				s.on(
+					match.Any[string](),
+					match.Any[[]byte](),
+					match.Any[map[string]string](),
+				).AnyTimes().Return(
+					storeRets{},
+				)
 				buf := make([]byte, size)
 				for b.Loop() {
 					_ = s.Store("k", buf, nil)

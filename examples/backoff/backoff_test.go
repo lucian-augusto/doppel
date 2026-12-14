@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/lucian-augusto/doppel/clock"
-	"github.com/lucian-augusto/doppel/mock"
+	"github.com/lucian-augusto/doppel/match"
 )
 
-var anyCtx = mock.Any[context.Context]()
+var anyCtx = match.Any[context.Context]()
 
 // Inside clock.Test, time.After, time.Sleep and context deadlines are fake:
 // these tests "wait" for seconds but finish instantly, with exact timings.
@@ -18,8 +18,8 @@ var anyCtx = mock.Any[context.Context]()
 func TestRetry_BacksOffExponentially(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, mock.Eq("/data")).Return(nil, ErrTemporary).Times(3)
-		f.When().FetchMatching(anyCtx, mock.Eq("/data")).Return([]byte("ok"), nil).Once()
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return(nil, ErrTemporary).Times(3)
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return([]byte("ok"), nil).Once()
 
 		start := time.Now()
 		body, err := Retry(t.Context(), f, "/data", 5)
@@ -35,7 +35,7 @@ func TestRetry_BacksOffExponentially(t *testing.T) {
 func TestRetry_GivesUpAfterMaxAttempts(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, mock.Any[string]()).Return(nil, ErrTemporary).Times(4)
+		f.When().FetchMatching(anyCtx, match.Any[string]()).Return(nil, ErrTemporary).Times(4)
 
 		start := time.Now()
 		_, err := Retry(t.Context(), f, "/data", 4)
@@ -51,7 +51,7 @@ func TestRetry_GivesUpAfterMaxAttempts(t *testing.T) {
 func TestRetry_StopsWhenContextEnds(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, mock.Any[string]()).Return(nil, ErrTemporary).AnyTimes()
+		f.When().FetchMatching(anyCtx, match.Any[string]()).Return(nil, ErrTemporary).AnyTimes()
 
 		ctx, cancel := context.WithTimeout(t.Context(), 2500*time.Millisecond)
 		defer cancel()
@@ -60,7 +60,7 @@ func TestRetry_StopsWhenContextEnds(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want DeadlineExceeded", err)
 		}
-		f.Verify().FetchMatching(anyCtx, mock.Any[string]()).Times(2) // at 0s and 1s; the 3s retry never came
+		f.Verify().FetchMatching(anyCtx, match.Any[string]()).Times(2) // at 0s and 1s; the 3s retry never came
 	})
 }
 
@@ -69,7 +69,7 @@ func TestRetry_StopsWhenContextEnds(t *testing.T) {
 func TestFetchWithTimeout_SlowServer(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, mock.Eq("/slow")).Return([]byte("late"), nil).Delay(30 * time.Second)
+		f.When().FetchMatching(anyCtx, match.Eq("/slow")).Return([]byte("late"), nil).Delay(30 * time.Second)
 
 		start := time.Now()
 		_, err := FetchWithTimeout(t.Context(), f, "/slow", 5*time.Second)
