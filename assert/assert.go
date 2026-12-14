@@ -22,7 +22,8 @@
 //
 // All groups assertions that should all be checked even when some fail, like
 // JUnit's assertAll: inside its block, a failed assertion is recorded and the
-// block goes on; at the end, the test stops with every failure.
+// block goes on; at the end, the test stops with every failure. Other
+// failures keep testing.T's rules: a helper's Fatal stops the block.
 //
 // # Equal and Same
 //
@@ -52,10 +53,22 @@ import (
 const maxDiffs = 10
 
 // fail reports a failed assertion. It is the only place that decides what a
-// failure does to the test.
+// failure does to the test: it stops it, unless t is All's, which records
+// the failure and lets the block go on.
 func fail(t testing.TB, assertion, msg string) {
 	t.Helper()
-	t.Fatal("assert." + assertion + ": " + msg)
+	msg = "assert." + assertion + ": " + msg
+	if c, ok := t.(checkRecorder); ok {
+		c.recordCheck(msg)
+		return
+	}
+	t.Fatal(msg)
+}
+
+// checkRecorder is a testing.TB that records failed assertions without
+// stopping: All's.
+type checkRecorder interface {
+	recordCheck(msg string)
 }
 
 // Equal checks that actual equals expected (see "Equal and Same"). A failure

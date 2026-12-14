@@ -1,6 +1,7 @@
 package assert
 
 import (
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -86,26 +87,66 @@ func TestAllLocatesHelpersCallers(t *testing.T) {
 	}
 }
 
-// Inside the block, t.Fatal and t.Errorf record and go on; FailNow stops
-// the block, and All reports.
+// Inside the block, t.Errorf records and goes on, as on testing.T; t.Fatal
+// and FailNow record and stop the block, and All reports.
 func TestAllTestingMethods(t *testing.T) {
-	reached, stopped := false, true
+	for _, tc := range []struct {
+		name string
+		stop func(t testing.TB)
+		want string
+	}{
+		{"Fatal", func(t testing.TB) { t.Fatal("fatal", 1) }, ": fatal 1"},
+		{"Fatalf", func(t testing.TB) { t.Fatalf("fatal %d", 1) }, ": fatal 1"},
+		{"FailNow", func(t testing.TB) { t.FailNow() }, ": failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reached, stopped := false, true
+			f := run(func(t testing.TB) {
+				All(t, func(t testing.TB) {
+					t.Errorf("error %d", 2)
+					reached = true
+					tc.stop(t)
+					stopped = false
+				})
+			})
+			if !strings.HasPrefix(f.msg, "assert.All: 2 assertions failed\n") ||
+				!strings.Contains(f.msg, ": error 2\n") ||
+				!strings.HasSuffix(f.msg, tc.want) {
+				t.Errorf("failure:\n%s\nwant the error and %q", f.msg, tc.want)
+			}
+			if !reached || !stopped {
+				t.Errorf("went on after Errorf = %v, stopped = %v; want true, true", reached, stopped)
+			}
+		})
+	}
+}
+
+// fatalIfErr is a helper like many: it can't go on after a failure.
+func fatalIfErr(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Assertions go on inside the block; a helper's Fatal doesn't.
+func TestAllStopsAtHelpersFatal(t *testing.T) {
+	var line int
+	reached := false
 	f := run(func(t testing.TB) {
 		All(t, func(t testing.TB) {
-			t.Fatal("fatal", 1)
-			t.Errorf("error %d", 2)
+			Equal(t, 1, 2)
+			line = lineAfter()
+			fatalIfErr(t, errors.New("broken"))
 			reached = true
-			t.FailNow()
-			stopped = false
 		})
 	})
-	for _, want := range []string{"assert.All: 3 assertions failed", ": fatal 1", ": error 2", ": failed"} {
-		if !strings.Contains(f.msg, want) {
-			t.Errorf("failure:\n%s\nwant it to contain %q", f.msg, want)
-		}
+	want := fmt.Sprintf("all_test.go:%d: broken", line)
+	if !strings.HasPrefix(f.msg, "assert.All: 2 assertions failed\n") || !strings.HasSuffix(f.msg, want) {
+		t.Errorf("failure:\n%s\nwant the Equal, then %q", f.msg, want)
 	}
-	if !reached || !stopped {
-		t.Errorf("reached after Fatal = %v, stopped at FailNow = %v; want true, true", reached, stopped)
+	if reached {
+		t.Error("the block went on after the helper's Fatal")
 	}
 }
 

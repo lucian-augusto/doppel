@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// All runs block with a testing.TB on which assertions don't stop: each
-// failure is recorded and the block goes on. When the block returns, All
+// All runs block with a testing.TB on which this package's assertions don't
+// stop: each failure is recorded and the block goes on. When the block returns, All
 // fails the test with every failure, each at its own line, like JUnit's
 // assertAll:
 //
@@ -21,10 +21,11 @@ import (
 //		assert.That(t, body, match.ContainsSubstring(`"ok":true`))
 //	})
 //
-// Since a failure doesn't stop the block, check what later lines depend on,
-// such as an error before using the result, before All. Inside the block,
-// Fatal and Error record a failure and return, and FailNow stops the block,
-// from any goroutine, as testing.T's does. The block runs on a goroutine of
+// Since a failed assertion doesn't stop the block, check what later lines
+// depend on, such as an error before using the result, before All. Anything
+// else keeps testing.T's rules: Error records a failure and returns, and
+// Fatal, which other helpers and doppel's mocks use when they can't go on,
+// records it and stops the block, as FailNow does, from any goroutine. The block runs on a goroutine of
 // its own, which All waits for. If the block panics, the failures recorded
 // so far are reported, with the panic's stack, before the panic goes on.
 func All(t testing.TB, block func(t testing.TB)) {
@@ -137,20 +138,25 @@ func (c *collector) Error(args ...any)                 { c.record(sprint(args...
 func (c *collector) Errorf(format string, args ...any) { c.record(fmt.Sprintf(format, args...)) }
 func (c *collector) Fail()                             { c.record("failed") }
 
-// Fatal records a failure and returns, inside the block. Once All has
-// reported, it stops the goroutine, as testing.T's does.
-func (c *collector) Fatal(args ...any) {
-	if c.record(sprint(args...)) {
+// Fatal records a failure and stops the block, as FailNow does.
+func (c *collector) Fatal(args ...any)                 { c.halt(sprint(args...)) }
+func (c *collector) Fatalf(format string, args ...any) { c.halt(fmt.Sprintf(format, args...)) }
+
+// FailNow records a failure and stops the block, or the goroutine the
+// block started that called it, as testing.T's does.
+func (c *collector) FailNow() { c.halt("failed") }
+
+// recordCheck records a failed assertion, which goes on. Once All has
+// reported, it stops, as on testing.T.
+func (c *collector) recordCheck(msg string) {
+	if c.record(msg) {
 		c.TB.FailNow()
 	}
 }
 
-func (c *collector) Fatalf(format string, args ...any) { c.Fatal(fmt.Sprintf(format, args...)) }
-
-// FailNow records a failure and stops the block, or the goroutine the
-// block started that called it, as testing.T's does.
-func (c *collector) FailNow() {
-	if c.record("failed") {
+// halt records a failure and stops the goroutine.
+func (c *collector) halt(msg string) {
+	if c.record(msg) {
 		c.TB.FailNow()
 	}
 	c.stopping(ending{how: failedNow})

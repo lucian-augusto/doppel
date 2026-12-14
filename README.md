@@ -252,6 +252,10 @@ api_test.go:18: assert.All: 2 assertions failed
         unexpected: "c"
 ```
 
+Only the assertions go on: a `t.Fatal` from anything else, such as your own helper
+or a mock that can't be set up, still stops the block, since the lines after it
+can't work.
+
 ## Features
 
 - **Strict by default**: unexpected calls and unused stubs fail the test.

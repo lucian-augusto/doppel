@@ -16,10 +16,12 @@ versions may contain breaking changes; they will be listed here.
   matcher from package `match`. The value being checked comes first; a failed
   assertion stops the test and reports at its line. `Equal` compares like `match.Eq`
   and lists the paths that differ. `Len`, `Empty` and `NotEmpty` look inside
-  interfaces, so they work on decoded JSON and `map[string]any`, where null is empty. `assert.All` checks several things at once, like
-  JUnit's `assertAll`: inside it, assertions record their failures and go on, and the
-  test stops at the end with all of them. Failures reported after the block, such as
-  a mock's unmet expectations at cleanup, still fail the test.
+  interfaces, so they work on decoded JSON and `map[string]any`, where null is empty.
+  `assert.All` checks several things at once, like JUnit's `assertAll`: inside it,
+  assertions record their failures and go on, and the test stops at the end with all
+  of them. A `t.Fatal` from anything else, such as a helper, still stops the block, and
+  failures reported after it, such as a mock's unmet expectations at cleanup, still
+  fail the test.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the
   coming assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
   and the rest, under the same names. `mock.Matcher` is now an alias of
