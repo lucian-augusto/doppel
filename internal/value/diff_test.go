@@ -1,0 +1,122 @@
+package value
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+type server struct {
+	Name  string
+	Ports []int
+	Meta  map[string]string
+	at    time.Time
+	Next  *server
+}
+
+func TestDiff(t *testing.T) {
+	utc := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name             string
+		actual, expected any
+		want             []string
+	}{
+		{"equal", 1, 1, nil},
+		{"ints", 9091, 9090, []string{": actual 9091, expected 9090"}},
+		{"types", 1, int64(1), []string{": actual 1 (int), expected 1 (int64)"}},
+		{"nil", nil, 1, []string{": actual nil, expected 1 (int)"}},
+		{
+			"struct fields in order",
+			server{Name: "biling", Ports: []int{8080, 9091}},
+			server{Name: "billing", Ports: []int{8080, 9090}},
+			[]string{`.Name: actual "biling", expected "billing"`, ".Ports[1]: actual 9091, expected 9090"},
+		},
+		{
+			"lengths",
+			[]int{1, 2, 3},
+			[]int{1, 5},
+			[]string{": actual length 3, expected length 2", "[1]: actual 2, expected 5"},
+		},
+		{
+			"maps sorted",
+			map[string]int{"b": 1, "a": 1, "c": 3},
+			map[string]int{"a": 2, "c": 3, "d": 4},
+			[]string{
+				`["a"]: actual 1, expected 2`,
+				`["b"]: actual 1, expected no entry`,
+				`["d"]: actual no entry, expected 4`,
+			},
+		},
+		{
+			"Equal method decides, also unexported",
+			server{at: utc},
+			server{at: utc.Add(time.Second)},
+			[]string{
+				".at: actual time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC), " +
+					"expected time.Date(2026, time.December, 14, 12, 0, 1, 0, time.UTC)",
+			},
+		},
+		{"same instant", server{at: utc}, server{at: utc.In(time.FixedZone("BRT", -3*60*60))}, nil},
+		{"through pointers", &server{Next: &server{Name: "a"}}, &server{Next: &server{Name: "b"}},
+			[]string{`.Next.Name: actual "a", expected "b"`}},
+		{
+			"nil pointer",
+			&server{},
+			&server{Next: &server{}},
+			[]string{".Next: actual (*value.server)(nil), expected (*value.server)("},
+		},
+		{"interfaces of different types", []any{1}, []any{"1"}, []string{`[0]: actual 1 (int), expected "1" (string)`}},
+		{
+			"multi-line strings",
+			"line one\nline two\nline three",
+			"line one\nline 2\nline three",
+			[]string{` line 2: actual "line two", expected "line 2"`},
+		},
+		{"missing line", "a\nb", "a\nb\nc", []string{` line 3: actual no line, expected "c"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			diffs, more := Diff(tt.actual, tt.expected, 10)
+			if more != 0 || len(diffs) != len(tt.want) {
+				t.Fatalf("Diff = %v (and %d more), want %q", diffs, more, tt.want)
+			}
+			for i, d := range diffs {
+				if got := fmt.Sprintf(
+					"%s: actual %s, expected %s",
+					d.Path,
+					d.Actual,
+					d.Expected,
+				); !strings.HasPrefix(
+					got,
+					tt.want[i],
+				) {
+					t.Errorf("difference %d = %s, want %s", i, got, tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+func TestDiffLimitAndCycles(t *testing.T) {
+	a, b := make([]int, 25), make([]int, 25)
+	for i := range b {
+		b[i] = 1
+	}
+	if diffs, more := Diff(a, b, 10); len(diffs) != 10 || more != 15 {
+		t.Errorf("Diff = %d differences and %d more, want 10 and 15", len(diffs), more)
+	}
+
+	r1 := &server{Name: "a"}
+	r1.Next = r1
+	r2 := &server{Name: "b"}
+	r2.Next = r2
+	if diffs, _ := Diff(r1, r2, 10); len(diffs) != 1 || diffs[0].Path != ".Name" {
+		t.Errorf("Diff of cycles = %v, want .Name only", diffs)
+	}
+
+	long := strings.Repeat("x", 500)
+	if diffs, _ := Diff(long, long+"y", 10); len(diffs) != 1 || !strings.HasSuffix(diffs[0].Actual, "…") {
+		t.Errorf("Diff of long strings = %v, want them shortened", diffs)
+	}
+}
