@@ -151,6 +151,7 @@ func (n note) Equal(o note) bool { return n.Text == o.Text }
 // look the same.
 func TestDiffLongValues(t *testing.T) {
 	x40 := strings.Repeat("x", 40)
+	x200 := strings.Repeat("x", 200)
 	long := strings.Repeat("x", 500)
 	json := (`{"items":[` + strings.Repeat(`"item",`, 100) + `"last"]}`)[:600]
 	jsonB := json[:450] + "Z" + json[451:]
@@ -187,6 +188,24 @@ func TestDiffLongValues(t *testing.T) {
 			"character 301",
 			"…" + strconv.Quote(strings.Repeat("\x00", 10)+"\xff"), // \x00 counts 4
 			"…" + strconv.Quote(strings.Repeat("\x00", 10)+"\xfe"),
+		},
+		{
+			// The strings first differ inside a character of b, € (\xe2\x82\xac),
+			// whose start a shares as invalid bytes: b still shows €.
+			"a character of one string starts in the shared prefix",
+			x200 + "\xe2\x82" + x40,
+			x200 + "€" + x40,
+			"character 203",
+			"…" + strconv.Quote(strings.Repeat("x", 32)+"\xe2\x82"+x40),
+			"…" + strconv.Quote(strings.Repeat("x", 32)+"€"+x40),
+		},
+		{
+			"only its first byte shared",
+			x200 + "\xe2" + x40,
+			x200 + "€" + x40,
+			"character 202",
+			"…" + strconv.Quote(strings.Repeat("x", 36)+"\xe2"+x40),
+			"…" + strconv.Quote(strings.Repeat("x", 36)+"€"+x40),
 		},
 		{
 			// Binary shown whole would be 4 times longer than the limit.

@@ -3,6 +3,7 @@ package value
 import (
 	"math"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,8 @@ func FuzzDiffStrings(f *testing.F) {
 	f.Add(strings.Repeat("x", 300)+"y", strings.Repeat("x", 300)+"z")
 	f.Add("\xff\xfe", "\xff\xff")
 	f.Add("é", "é")
+	f.Add(strings.Repeat("é", 300)+"a", strings.Repeat("é", 300)+"b") // a cut lands next to multi-byte characters
+	f.Add(strings.Repeat("x", 200)+"\xe2\x82x", strings.Repeat("x", 200)+"€x")
 	f.Fuzz(func(t *testing.T, a, b string) {
 		diffs, more := Diff(a, b, 10)
 		if (a == b) != (len(diffs) == 0 && more == 0) {
@@ -172,6 +175,10 @@ func FuzzDiffStrings(f *testing.F) {
 			checkShown(t, d.Expected)
 			if d.Actual == d.Expected {
 				t.Fatalf("a difference shows the same text on both sides: %+v", d)
+			}
+			if d.Actual != "no line" && d.Expected != "no line" { // else the line is shown as a value
+				checkWhole(t, a, d.Actual)
+				checkWhole(t, b, d.Expected)
 			}
 		}
 	})
@@ -195,4 +202,27 @@ func checkValid(t *testing.T, s string) {
 	if !utf8.ValidString(s) {
 		t.Fatalf("invalid UTF-8 in %q", s)
 	}
+}
+
+// checkWhole fails unless shown, a side of a difference between strings,
+// is a piece of s that starts and ends where characters of s do: a cut
+// never splits a character, even one the other string doesn't share.
+func checkWhole(t *testing.T, s, shown string) {
+	t.Helper()
+	piece, err := strconv.Unquote(strings.TrimSuffix(strings.TrimPrefix(shown, "…"), "…"))
+	if err != nil {
+		t.Fatalf("%s is not a quoted string: %v", shown, err)
+	}
+	starts := map[int]bool{len(s): true} // where characters of s start, decoded from its start
+	for i := 0; i < len(s); {
+		starts[i] = true
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+	}
+	for i := 0; i+len(piece) <= len(s); i++ {
+		if s[i:i+len(piece)] == piece && starts[i] && starts[i+len(piece)] {
+			return
+		}
+	}
+	t.Fatalf("%s is not a piece of %q cut between characters", shown, s)
 }
