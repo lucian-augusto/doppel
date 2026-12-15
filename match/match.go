@@ -27,6 +27,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -169,6 +170,22 @@ func Between[T cmp.Ordered](low, high T) Matcher[T] {
 		panic(fmt.Sprintf("doppel: Between(%s, %s): low is greater than high", value.Format(low), value.Format(high)))
 	}
 	return described(func(v T) bool { return v >= low && v <= high }, "Between", low, high)
+}
+
+// CloseTo matches floating-point values within delta of x, both ends
+// included, for results that rounding makes inexact, such as 0.1+0.2. An
+// infinity matches the same infinity; NaN matches nothing. It panics if
+// delta is negative or NaN.
+//
+//	assert.That(t, total, match.CloseTo(0.3, 1e-9))
+func CloseTo[T ~float32 | ~float64](x, delta T) Matcher[T] {
+	if delta < 0 || math.IsNaN(float64(delta)) {
+		panic(fmt.Sprintf("doppel: CloseTo(%s, %s): delta must be 0 or more",
+			value.Format(x), value.Format(delta)))
+	}
+	return described(func(v T) bool {
+		return v == x || math.Abs(float64(v)-float64(x)) <= float64(delta)
+	}, "CloseTo", x, delta)
 }
 
 // ---------------------------------------------------------------------------

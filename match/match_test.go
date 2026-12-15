@@ -3,6 +3,7 @@ package match
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,25 @@ func TestOrderedMatchers(t *testing.T) {
 	check(t, Between("b", "d"), `Between("b", "d")`, []string{"b", "c", "cz", "d"}, []string{"a", "da"})
 }
 
+func TestCloseTo(t *testing.T) {
+	inf, nan := math.Inf(1), math.NaN()
+	check(
+		t,
+		CloseTo(0.3, 1e-9),
+		"CloseTo(0.3, 1e-09)",
+		[]float64{0.1 + 0.2, 0.3, 0.3 + 5e-10},
+		[]float64{0.31, 0.3 + 2e-9, nan},
+	)
+	check(t, CloseTo(1.0, 0.5), "CloseTo(1, 0.5)", []float64{0.5, 1.5}, []float64{0.4, 1.6}) // both ends included
+	check(t, CloseTo(1.0, 0), "CloseTo(1, 0)", []float64{1}, []float64{math.Nextafter(1, 2)})
+	check(t, CloseTo(inf, 1), "CloseTo(+Inf, 1)", []float64{inf}, []float64{-inf, math.MaxFloat64, nan})
+	check(t, CloseTo(0.0, inf), "CloseTo(0, +Inf)", []float64{-math.MaxFloat64, math.MaxFloat64}, []float64{nan})
+	check(t, CloseTo(float32(0.5), 0.1), "CloseTo(0.5, 0.1)", []float32{0.45, 0.55}, []float32{0.3, 0.7})
+
+	type celsius float64
+	check(t, CloseTo[celsius](20, 0.5), "CloseTo(20, 0.5)", []celsius{19.5, 20.5}, []celsius{21})
+}
+
 func TestCollectionMatchers(t *testing.T) {
 	check(t, HasLength[[]string](2), "HasLength(2)", [][]string{{"a", "b"}}, [][]string{nil, {"a"}})
 	check(t, HasLength[map[string]int](1), "HasLength(1)", []map[string]int{{"a": 1}}, []map[string]int{{}})
@@ -124,6 +144,8 @@ func TestMatcherMisusePanics(t *testing.T) {
 	}{
 		{"bad regexp", func() { MatchesRegexp("(") }, `doppel: MatchesRegexp("("): error parsing regexp`},
 		{"Between reversed", func() { Between(5, 1) }, "doppel: Between(5, 1): low is greater than high"},
+		{"CloseTo negative delta", func() { CloseTo(1.0, -0.1) }, "doppel: CloseTo(1, -0.1): delta must be 0 or more"},
+		{"CloseTo NaN delta", func() { CloseTo(1.0, math.NaN()) }, "doppel: CloseTo(1, NaN): delta must be 0 or more"},
 		{"HasLength of int", func() { HasLength[int](1) }, "doppel: HasLength[int]: int has no length"},
 	}
 	for _, tt := range tests {
