@@ -182,9 +182,10 @@ func (d *differ) walkString(path, a, b string) {
 // first different character, whose position the path then gives, counted
 // in the strings themselves rather than in their quoted form. They are
 // compared and cut as bytes, and quoted from the originals, so strings
-// differing in invalid UTF-8, shown as \xff, don't look alike.
+// differing in invalid UTF-8, shown as \xff, don't look alike. Lengths are
+// measured as shown: an escape such as \xff counts as 4 characters.
 func (d *differ) addStrings(path, a, b string) {
-	if utf8.RuneCountInString(a) <= maxShown && utf8.RuneCountInString(b) <= maxShown {
+	if shownWidth(a) <= maxShown && shownWidth(b) <= maxShown {
 		d.addShown(path, strconv.Quote(a), strconv.Quote(b))
 		return
 	}
@@ -195,29 +196,50 @@ func (d *differ) addStrings(path, a, b string) {
 	for same > 0 && same < len(a) && !utf8.RuneStart(a[same]) {
 		same-- // back to the start of the character that differs
 	}
-	start, sameChars := 0, utf8.RuneCountInString(a[:same])
-	if sameChars > maxShown-lead {
-		start = advance(a, 0, sameChars-lead)
-		path = strings.TrimSpace(fmt.Sprintf("%s character %d", path, sameChars+1))
+	start := 0
+	if shownWidth(a[:same]) > maxShown-lead {
+		start = back(a, same, lead)
+		path = strings.TrimSpace(fmt.Sprintf("%s character %d", path, utf8.RuneCountInString(a[:same])+1))
 	}
 	d.addShown(path, cutString(a, start), cutString(b, start))
 }
 
-// advance returns the byte offset n characters after from in s. An invalid
-// byte counts as one character, as strconv.Quote shows it as one escape.
-func advance(s string, from, n int) int {
-	for ; n > 0 && from < len(s); n-- {
+// shownWidth returns how many characters s takes once quoted, without the
+// quotes.
+func shownWidth(s string) int { return utf8.RuneCountInString(strconv.Quote(s)) - 2 }
+
+// forward returns the byte offset after the characters of s from the byte
+// offset from that fit in width shown characters. An invalid byte is one
+// character, shown as one escape.
+func forward(s string, from, width int) int {
+	for from < len(s) {
 		_, size := utf8.DecodeRuneInString(s[from:])
+		if width -= shownWidth(s[from : from+size]); width < 0 {
+			break
+		}
 		from += size
 	}
 	return from
 }
 
-// cutString quotes at most maxShown characters of s from the byte offset
-// start, with … where characters were left out.
+// back returns the byte offset before the characters of s up to the byte
+// offset to that fit in width shown characters.
+func back(s string, to, width int) int {
+	for to > 0 {
+		_, size := utf8.DecodeLastRuneInString(s[:to])
+		if width -= shownWidth(s[to-size : to]); width < 0 {
+			break
+		}
+		to -= size
+	}
+	return to
+}
+
+// cutString quotes the characters of s from the byte offset start that fit
+// in maxShown shown characters, with … where characters were left out.
 func cutString(s string, start int) string {
 	start = min(start, len(s))
-	end := advance(s, start, maxShown)
+	end := forward(s, start, maxShown)
 	q := strconv.Quote(s[start:end])
 	if start > 0 {
 		q = "…" + q

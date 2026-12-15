@@ -169,15 +169,15 @@ func TestDiffLongValues(t *testing.T) {
 			"late difference",
 			json, jsonB,
 			"character 451",
-			"…" + strconv.Quote(json[410:]),
-			"…" + strconv.Quote(jsonB[410:]),
+			"…" + strconv.Quote(json[419:575]) + "…", // 40 shown characters before Z: \" counts 2
+			"…" + strconv.Quote(jsonB[419:575]) + "…",
 		},
 		{
 			"line of a nested string",
 			nested, nestedB,
 			".Body line 2 character 451",
-			"…" + strconv.Quote(json[410:]),
-			"…" + strconv.Quote(jsonB[410:]),
+			"…" + strconv.Quote(json[419:575]) + "…", // 40 shown characters before Z: \" counts 2
+			"…" + strconv.Quote(jsonB[419:575]) + "…",
 		},
 		{"invalid UTF-8", "a\xffb", "a\xfeb", "", `"a\xffb"`, `"a\xfeb"`},
 		{
@@ -185,8 +185,17 @@ func TestDiffLongValues(t *testing.T) {
 			strings.Repeat("\x00", 300) + "\xff",
 			strings.Repeat("\x00", 300) + "\xfe",
 			"character 301",
-			"…" + strconv.Quote(strings.Repeat("\x00", 40)+"\xff"),
-			"…" + strconv.Quote(strings.Repeat("\x00", 40)+"\xfe"),
+			"…" + strconv.Quote(strings.Repeat("\x00", 10)+"\xff"), // \x00 counts 4
+			"…" + strconv.Quote(strings.Repeat("\x00", 10)+"\xfe"),
+		},
+		{
+			// Binary shown whole would be 4 times longer than the limit.
+			"short binary, long once quoted",
+			strings.Repeat("\x01", 100) + "a",
+			strings.Repeat("\x01", 100) + "b",
+			"character 101",
+			"…" + strconv.Quote(strings.Repeat("\x01", 10)+"a"),
+			"…" + strconv.Quote(strings.Repeat("\x01", 10)+"b"),
 		},
 		{
 			"multi-byte characters before the difference",
