@@ -14,6 +14,11 @@ import (
 	{{if .Alias}}{{.Alias}} {{end}}"{{.Path}}"
 {{- end}}
 )
+
+// This file needs the mock package's support for generated code, version 1.
+// If this line doesn't compile, regenerate the file with the doppel version
+// your module requires: go generate ./..., or go tool doppel gen.
+const _ = {{.Pkg.Mock}}.GeneratedCodeV1
 {{range .Mocks}}{{template "mock" .}}{{end}}
 {{- if .Registered}}
 // init registers the mocks for mock.Inject, mock.Setup and mock.Construct.

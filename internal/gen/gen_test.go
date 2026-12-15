@@ -449,8 +449,17 @@ func TestNamesInFilesTheBuildLeavesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `doppelmock "github.com/lucian-augusto/doppel/mock"`; !strings.Contains(string(files[0].Content), want) {
-		t.Errorf("the mock package is not imported as doppelmock:\n%s", files[0].Content)
+	for _, want := range []string{
+		`doppelmock "github.com/lucian-augusto/doppel/mock"`,
+		"const _ = doppelmock.GeneratedCodeV1",
+	} {
+		if !strings.Contains(string(files[0].Content), want) {
+			t.Errorf(
+				"generated code lacks %q, with the mock package imported as doppelmock:\n%s",
+				want,
+				files[0].Content,
+			)
+		}
 	}
 }
 
@@ -467,6 +476,7 @@ func TestForeignInterfaces(t *testing.T) {
 	}
 	src := string(files[0].Content)
 	for _, want := range []string{
+		"const _ = mock.GeneratedCodeV1", // fails to compile against another engine version
 		"type MockIOWriter struct",
 		"var _ io.Writer = (*MockIOWriter)(nil)",
 		"func NewSpyIOWriter(t testing.TB, impl io.Writer,",

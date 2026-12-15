@@ -53,6 +53,13 @@ A few naming rules:
 - Each interface gets two constructors: `NewMockX` for a mock and `NewSpyX` for a
   [spy](#spies) wrapping a real implementation.
 
+Generated files are tied to the version of doppel that wrote them. Since `go tool`
+runs the generator from the same module version as the library, they stay in step;
+after upgrading doppel, run `go generate ./...` again. A file generated for an
+incompatible version fails to compile on its `mock.GeneratedCodeV1` line, which says
+so. Write mocks with the generator: the `mock` types they use internally are not
+meant for hand-written mocks.
+
 ### Interfaces from other packages
 
 Name an interface of another package (the standard library, a dependency, or another

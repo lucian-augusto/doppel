@@ -13,6 +13,13 @@ versions may contain breaking changes; they will be listed here.
   that order: `arg 0 (orderID): actual "o-2", expected "o-1"`, `actual 0 calls,
   expected exactly 1 call`, `expected order:`. Tests that compare doppel's messages
   word for word need updating.
+- **Generated files check the engine version they need.** Each one now has
+  `const _ = mock.GeneratedCodeV1`: a file generated for an incompatible version of
+  package `mock` fails to compile on that line, which says to regenerate, instead of
+  somewhere inside. Files generated before keep compiling; regenerate to add the
+  line. The types generated code uses, such as `mock.Method` and `mock.NewBase`, are
+  documented as for generated code only: writing a mock by hand with them is not
+  supported.
 
 ### Removed
 
