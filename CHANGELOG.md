@@ -7,6 +7,11 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+Requires Go 1.26 or newer. **Breaking:** the deprecated matchers in package `mock` are
+removed; see "Removed".
+
 ### Added
 
 - **`match.CloseTo(x, delta)`** matches floating-point values within `delta` of `x`,
@@ -213,7 +218,8 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
-[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/lucian-augusto/doppel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lucian-augusto/doppel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/lucian-augusto/doppel/compare/v0.1.0...v0.2.0
