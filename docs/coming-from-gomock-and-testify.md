@@ -110,7 +110,7 @@ What changed:
 | Stub with values | `m.EXPECT().Find("o-1").Return(o, nil)` | `m.EXPECT().Find("o-1").Return(o, nil)` | `m.When().Find("o-1").Return(o, nil)` |
 | Any value | `gomock.Any()` | `mock.Anything` | `match.Any[T]()`, in the `Matching` form |
 | Custom condition | `gomock.Cond(fn)` | `mock.MatchedBy(fn)` | `match.That("desc", fn)` |
-| Built-in matchers | `gomock.Eq`, `gomock.Not`, `gomock.Nil`, `gomock.Len`... | `mock.AnythingOfType`... | package `match`: `Eq`, `Same`, `Not`, `HasPrefix`, `GreaterThan`, `Between`, `HasLength`, `Contains`, `ErrorIs`, `And`, `Or`... |
+| Built-in matchers | `gomock.Eq`, `gomock.Not`, `gomock.Nil`, `gomock.Len`... | `mock.AnythingOfType`... | package `match`: `Eq`, `Same`, `Not`, `HasPrefix`, `GreaterThan`, `Between`, `CloseTo`, `HasLength`, `Contains`, `ErrorIs`, `And`, `Or`... |
 | Answer from the arguments | `.DoAndReturn(fn)` | `.RunAndReturn(fn)` | `.Do(fn)`, typed |
 | Call counts | `.Times(n)`, `.AnyTimes()`, `.MinTimes(n)`, `.MaxTimes(n)` | `.Times(n)`, `.Once()`, `.Maybe()` | `.Times(n)`, `.Once()`, `.AnyTimes()` |
 | Check calls afterwards | not built in | `m.AssertCalled(t, "Save", o)` | `m.Verify().Save(o).Once()`, `.Never()`, `.AtLeast(n)`... |
@@ -214,6 +214,7 @@ differences:
 | `assert.PanicsWithValue(t, v, f)` | `assert.PanicsWith(t, f, match.Eq(v))` |
 | `assert.Eventually(t, cond, waitFor, tick)` | `assert.Eventually(t, cond, timeout)`, checked every 10ms |
 | `assert.Never(t, cond, waitFor, tick)` | `assert.Never(t, cond, duration)` |
+| `assert.InDelta(t, expected, actual, delta)` | `assert.That(t, actual, match.CloseTo(expected, delta))` |
 | `assert.Regexp`, `assert.Greater`... | `assert.That(t, v, match.MatchesRegexp(...))`, `match.GreaterThan(...)` |
 
 Inside `clock.Test`, `Eventually` and `Never` wait in fake time, so a one-minute

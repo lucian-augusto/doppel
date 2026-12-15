@@ -401,6 +401,12 @@ func TestAssertions(t *testing.T) {
 			`assert.PanicsWith: actual panic with "boom", expected ContainsSubstring("x")`,
 		},
 		{"That", func(t testing.TB) { That(t, "eu-west-1", match.HasPrefix("eu-")) }, ""},
+		{"That CloseTo", func(t testing.TB) { That(t, 0.1+0.2, match.CloseTo(0.3, 1e-9)) }, ""},
+		{
+			"That CloseTo fails",
+			func(t testing.TB) { That(t, 0.31, match.CloseTo(0.3, 1e-9)) },
+			"assert.That: actual 0.31, expected CloseTo(0.3, 1e-09)",
+		},
 		{
 			"That fails",
 			func(t testing.TB) { That(t, "us-east-1", match.HasPrefix("eu-")) },

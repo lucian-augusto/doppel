@@ -7,6 +7,12 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Added
+
+- **`match.CloseTo(x, delta)`** matches floating-point values within `delta` of `x`,
+  like JUnit's `assertEquals(expected, actual, delta)` and testify's `InDelta`: in
+  stubs, or in assertions with `assert.That(t, total, match.CloseTo(0.3, 1e-9))`.
+
 ### Changed
 
 - **Mock failure messages say "actual" and "expected"**, like package `assert`, in
