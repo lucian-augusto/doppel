@@ -151,6 +151,7 @@ func (n note) Equal(o note) bool { return n.Text == o.Text }
 // look the same.
 func TestDiffLongValues(t *testing.T) {
 	x40 := strings.Repeat("x", 40)
+	x200 := strings.Repeat("x", 200)
 	long := strings.Repeat("x", 500)
 	json := (`{"items":[` + strings.Repeat(`"item",`, 100) + `"last"]}`)[:600]
 	jsonB := json[:450] + "Z" + json[451:]
@@ -169,15 +170,15 @@ func TestDiffLongValues(t *testing.T) {
 			"late difference",
 			json, jsonB,
 			"character 451",
-			"…" + strconv.Quote(json[410:]),
-			"…" + strconv.Quote(jsonB[410:]),
+			"…" + strconv.Quote(json[419:575]) + "…", // 40 shown characters before Z: \" counts 2
+			"…" + strconv.Quote(jsonB[419:575]) + "…",
 		},
 		{
 			"line of a nested string",
 			nested, nestedB,
 			".Body line 2 character 451",
-			"…" + strconv.Quote(json[410:]),
-			"…" + strconv.Quote(jsonB[410:]),
+			"…" + strconv.Quote(json[419:575]) + "…", // 40 shown characters before Z: \" counts 2
+			"…" + strconv.Quote(jsonB[419:575]) + "…",
 		},
 		{"invalid UTF-8", "a\xffb", "a\xfeb", "", `"a\xffb"`, `"a\xfeb"`},
 		{
@@ -185,8 +186,35 @@ func TestDiffLongValues(t *testing.T) {
 			strings.Repeat("\x00", 300) + "\xff",
 			strings.Repeat("\x00", 300) + "\xfe",
 			"character 301",
-			"…" + strconv.Quote(strings.Repeat("\x00", 40)+"\xff"),
-			"…" + strconv.Quote(strings.Repeat("\x00", 40)+"\xfe"),
+			"…" + strconv.Quote(strings.Repeat("\x00", 10)+"\xff"), // \x00 counts 4
+			"…" + strconv.Quote(strings.Repeat("\x00", 10)+"\xfe"),
+		},
+		{
+			// The strings first differ inside a character of b, € (\xe2\x82\xac),
+			// whose start a shares as invalid bytes: b still shows €.
+			"a character of one string starts in the shared prefix",
+			x200 + "\xe2\x82" + x40,
+			x200 + "€" + x40,
+			"character 203",
+			"…" + strconv.Quote(strings.Repeat("x", 32)+"\xe2\x82"+x40),
+			"…" + strconv.Quote(strings.Repeat("x", 32)+"€"+x40),
+		},
+		{
+			"only its first byte shared",
+			x200 + "\xe2" + x40,
+			x200 + "€" + x40,
+			"character 202",
+			"…" + strconv.Quote(strings.Repeat("x", 36)+"\xe2"+x40),
+			"…" + strconv.Quote(strings.Repeat("x", 36)+"€"+x40),
+		},
+		{
+			// Binary shown whole would be 4 times longer than the limit.
+			"short binary, long once quoted",
+			strings.Repeat("\x01", 100) + "a",
+			strings.Repeat("\x01", 100) + "b",
+			"character 101",
+			"…" + strconv.Quote(strings.Repeat("\x01", 10)+"a"),
+			"…" + strconv.Quote(strings.Repeat("\x01", 10)+"b"),
 		},
 		{
 			"multi-byte characters before the difference",

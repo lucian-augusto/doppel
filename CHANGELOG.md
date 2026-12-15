@@ -30,6 +30,13 @@ versions may contain breaking changes; they will be listed here.
   `mock.Matcher` stays, as an alias of `match.Matcher`, so generated mocks keep
   compiling.
 
+### Fixed
+
+- **Long binary strings in failure messages are cut to the limit.** A failed
+  `assert.Equal` cuts strings to 200 characters, but counted them before quoting, so
+  binary data, whose bytes each show as an escape such as `\xff`, came out up to
+  four times longer. Strings are now measured as they're shown.
+
 ## [0.4.0] - 2026-12-14
 
 Requires Go 1.26 or newer.
