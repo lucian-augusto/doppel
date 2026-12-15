@@ -12,6 +12,11 @@ import (
 	"github.com/lucian-augusto/doppel/mock"
 )
 
+// This file needs the mock package's support for generated code, version 1.
+// If this line doesn't compile, regenerate the file with the doppel version
+// your module requires: go generate ./..., or go tool doppel gen.
+const _ = mock.GeneratedCodeV1
+
 // MockRoundTripper is a strict mock of http.RoundTripper. Stub calls with When(),
 // check them afterwards with Verify() and read them with Calls().
 type MockRoundTripper struct {

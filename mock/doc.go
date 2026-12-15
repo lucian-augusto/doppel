@@ -157,8 +157,16 @@
 // # Generated code
 //
 // Base, Method, Call, ArgMatcher, NewBase, NewMethod, ArgOf and Value (and
-// Method's WithContext and Forward) are
-// the engine behind generated mocks. Tests don't use them directly. Register
-// is called by generated code for every non-generic mock; call it yourself
-// only for an instantiation of a generic mock.
+// Method's WithContext and Forward) are the engine behind generated mocks.
+// Tests don't use them directly, and writing a mock by hand with them is not
+// supported: generate it with doppel gen. Register is called by generated
+// code for every non-generic mock; call it yourself only for an
+// instantiation of a generic mock.
+//
+// The engine is versioned for generated code, not for tests: every generated
+// file refers to GeneratedCodeV1. A change that old generated files can't
+// work with replaces it with GeneratedCodeV2, so those files fail to compile
+// on that line, which says to regenerate them, rather than somewhere inside.
+// With go tool doppel, the generator and this package always come from the
+// same module version, so regenerating is all it takes.
 package mock

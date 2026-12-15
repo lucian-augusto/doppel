@@ -33,6 +33,13 @@ func Lenient() Option { return Option{func(c *config) { c.lenient = true }} }
 // arguments" in the package documentation.
 func RecordAsPassed() Option { return Option{func(c *config) { c.recordAsPassed = true }} }
 
+// GeneratedCodeV1 marks the version of the engine for generated code that
+// this package provides. Generated files refer to it, so that files
+// generated for another version fail to compile with a clear message.
+//
+// For generated code: tests don't use it directly.
+const GeneratedCodeV1 = true
+
 // Base holds the state shared by all methods of one mock instance. Generated
 // constructors create it with NewBase and pass it to NewMethod.
 //
