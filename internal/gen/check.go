@@ -202,38 +202,7 @@ func Check(dir string, patterns []string) ([]Result, error) {
 	slices.Sort(order) // map iteration put them in random order
 	for _, key := range order {
 		g := groups[key]
-		cfg := g.cfg
-		cfg.Dir = dir
-		for _, p := range g.paths {
-			cfg.Patterns = append(cfg.Patterns, filepath.Dir(p))
-		}
-		files, err := Generate(cfg)
-		if err != nil && !errors.Is(err, ErrNothingToMock) {
-			for _, p := range g.paths {
-				results = append(results, Result{Path: p, Status: Failed, Err: err})
-			}
-			continue
-		}
-		byPath := map[string]File{}
-		for _, f := range files {
-			byPath[f.Path] = f
-		}
-		for _, p := range g.paths {
-			f, ok := byPath[p]
-			if !ok {
-				results = append(results, Result{Path: p, Status: Empty})
-				continue
-			}
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return nil, err
-			}
-			r := Result{Path: p, Status: UpToDate, Mocks: f.Mocks}
-			if !SameContent(src, f.Content) {
-				r.Status = OutOfDate
-			}
-			results = append(results, r)
-		}
+		results = append(results, regenerate(dir, g.cfg, g.paths)...)
 	}
 
 	for d, goFiles := range dirs {
@@ -257,6 +226,52 @@ func Check(dir string, patterns []string) ([]Result, error) {
 	}
 	slices.SortFunc(results, func(a, b Result) int { return strings.Compare(a.Path, b.Path) })
 	return results, nil
+}
+
+// regenerate checks paths, generated files of different packages, against
+// what cfg generates for their packages. Generate fails as a whole when one
+// package fails, so then each package is regenerated on its own: each file
+// gets its own status, and only its own error.
+func regenerate(dir string, cfg Config, paths []string) []Result {
+	cfg.Dir = dir
+	cfg.Patterns = nil
+	for _, p := range paths {
+		cfg.Patterns = append(cfg.Patterns, filepath.Dir(p))
+	}
+	files, err := Generate(cfg)
+	if err != nil && !errors.Is(err, ErrNothingToMock) {
+		if len(paths) == 1 {
+			return []Result{{Path: paths[0], Status: Failed, Err: err}}
+		}
+		var results []Result
+		for _, p := range paths {
+			results = append(results, regenerate(dir, cfg, []string{p})...)
+		}
+		return results
+	}
+	byPath := map[string]File{}
+	for _, f := range files {
+		byPath[f.Path] = f
+	}
+	var results []Result
+	for _, p := range paths {
+		f, ok := byPath[p]
+		if !ok {
+			results = append(results, Result{Path: p, Status: Empty})
+			continue
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			results = append(results, Result{Path: p, Status: Failed, Err: err})
+			continue
+		}
+		r := Result{Path: p, Status: UpToDate, Mocks: f.Mocks}
+		if !SameContent(src, f.Content) {
+			r.Status = OutOfDate
+		}
+		results = append(results, r)
+	}
+	return results
 }
 
 // SameContent reports whether onDisk, a file as read, holds generated
