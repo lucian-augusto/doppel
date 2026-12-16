@@ -1,6 +1,11 @@
 package clock
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -241,4 +246,145 @@ func TestFakeDrivesCodeWrittenAgainstClock(t *testing.T) {
 	}
 	close(stop)
 	<-done
+}
+
+// done waits, in real time, for ctx to be done, as code under test would.
+func done(t *testing.T, ctx context.Context) {
+	t.Helper()
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("context not done")
+	}
+}
+
+func TestFakeWithTimeoutExpiresOnAdvance(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if d, ok := ctx.Deadline(); !ok || !d.Equal(start.Add(time.Minute)) {
+		t.Errorf("Deadline = %s, %v", d, ok)
+	}
+	if f.Pending() != 1 {
+		t.Errorf("Pending = %d, want 1", f.Pending())
+	}
+
+	f.Advance(time.Minute - time.Nanosecond)
+	if ctx.Err() != nil {
+		t.Fatalf("Err = %v before the deadline", ctx.Err())
+	}
+	f.Advance(time.Nanosecond)
+	select { // done when Advance returns, without waiting
+	case <-ctx.Done():
+	default:
+		t.Fatal("not done after Advance reached the deadline")
+	}
+	if ctx.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		t.Errorf("Err = %v, Cause = %v; want context.DeadlineExceeded", ctx.Err(), context.Cause(ctx))
+	}
+	if f.Pending() != 0 {
+		t.Errorf("Pending = %d after expiry", f.Pending())
+	}
+}
+
+func TestFakeWithDeadline(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithDeadline(t.Context(), start.Add(time.Hour))
+	defer cancel()
+	f.Set(start.Add(time.Hour))
+	if ctx.Err() != context.DeadlineExceeded {
+		t.Errorf("Err = %v", ctx.Err())
+	}
+
+	past, cancel := f.WithDeadline(t.Context(), start) // already reached
+	defer cancel()
+	if past.Err() != context.DeadlineExceeded || f.Pending() != 0 {
+		t.Errorf("past deadline: Err = %v, Pending = %d", past.Err(), f.Pending())
+	}
+}
+
+func TestFakeWithTimeoutCancel(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithTimeout(t.Context(), time.Minute)
+	cancel()
+	if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), context.Canceled) {
+		t.Errorf("Err = %v, Cause = %v; want context.Canceled", ctx.Err(), context.Cause(ctx))
+	}
+	if f.Pending() != 0 {
+		t.Errorf("Pending = %d after cancel", f.Pending())
+	}
+	f.Advance(time.Hour)
+	if ctx.Err() != context.Canceled {
+		t.Errorf("Err = %v after the deadline passed", ctx.Err())
+	}
+	cancel() // a second cancel does nothing
+}
+
+func TestFakeWithTimeoutParentCanceled(t *testing.T) {
+	f := NewFake(t, start)
+	parent, cancelParent := context.WithCancelCause(t.Context())
+	ctx, cancel := f.WithTimeout(parent, time.Minute)
+	defer cancel()
+	errStop := errors.New("stop")
+	cancelParent(errStop)
+	done(t, ctx)
+	if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), errStop) {
+		t.Errorf("Err = %v, Cause = %v", ctx.Err(), context.Cause(ctx))
+	}
+	for f.Pending() != 0 { // the deadline is dropped just after
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestFakeWithTimeoutParentDeadlineFirst(t *testing.T) {
+	f := NewFake(t, start)
+	parent, cancel := f.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	ctx, cancel := f.WithTimeout(parent, time.Hour)
+	defer cancel()
+	if d, _ := ctx.Deadline(); !d.Equal(start.Add(time.Second)) {
+		t.Errorf("Deadline = %s, want the parent's", d)
+	}
+	f.Advance(time.Second)
+	done(t, ctx)
+	if ctx.Err() != context.DeadlineExceeded {
+		t.Errorf("Err = %v", ctx.Err())
+	}
+}
+
+func TestFakeWithTimeoutDerivedContexts(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	sub, cancelSub := context.WithCancel(ctx)
+	defer cancelSub()
+	f.Advance(time.Minute)
+	done(t, sub)
+	if sub.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(sub), context.DeadlineExceeded) {
+		t.Errorf("derived: Err = %v, Cause = %v; want context.DeadlineExceeded", sub.Err(), context.Cause(sub))
+	}
+	if got := fmt.Sprint(ctx); !strings.HasPrefix(got, "clock.Fake.WithDeadline(2026-01-01T00:01:00Z)") {
+		t.Errorf("String = %q", got)
+	}
+}
+
+func TestFakeWithTimeoutConcurrent(t *testing.T) {
+	f := NewFake(t, start)
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			ctx, cancel := f.WithTimeout(t.Context(), time.Duration(i)*time.Millisecond)
+			if i%2 == 0 {
+				cancel()
+			} else {
+				defer cancel()
+			}
+			<-ctx.Done()
+		})
+	}
+	for range 50 {
+		f.Advance(time.Millisecond)
+		time.Sleep(time.Millisecond)
+	}
+	wg.Wait()
 }

@@ -277,7 +277,9 @@ func TestRetry_BacksOffExponentially(t *testing.T) {
   well-behaved implementation, so timeouts are easy to test.
 - For code that can't run inside a bubble (real network I/O, other processes),
   inject a `clock.Clock`: `clock.Real()` in production, `clock.NewFake(t, start)`
-  in tests, with `Advance`, `Set` and `BlockUntil`.
+  in tests, with `Advance`, `Set` and `BlockUntil`. Take context deadlines from it too,
+  with `c.WithTimeout(ctx, d)` instead of `context.WithTimeout(ctx, d)`, so they expire
+  on `Advance`.
 
 See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an expiring cache.
 

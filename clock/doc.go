@@ -57,4 +57,11 @@
 // For code that can't run inside clock.Test, inject a Clock: use Real in
 // production and a Fake from NewFake in tests. A Fake only moves when the
 // test calls its Advance or Set.
+//
+// The code under test must then take its context deadlines from the Clock
+// too, with its WithTimeout and WithDeadline methods: context.WithTimeout
+// uses real time, which a Fake doesn't control.
+//
+//	ctx, cancel := c.WithTimeout(ctx, 5*time.Second) // not context.WithTimeout
+//	defer cancel()
 package clock
