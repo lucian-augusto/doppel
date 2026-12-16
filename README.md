@@ -147,11 +147,16 @@ checkout.go:52: doppel: unexpected call to MockOrderRepo.Find("o-2")
 Generated mocks are ordinary files in your repository, like gomock's and mockery's:
 Go has no way to build a mock while the tests run, as Mockito does. `go build` and
 `go test` never touch them; `go generate ./...` rewrites them, and leaves unchanged
-files alone.
+files alone. When a package no longer has interfaces to mock, `doppel gen ./...`
+removes its old generated file, if it has the name the command writes (`-o`).
 
-- `doppel gen -check` writes nothing, and exits with status 1 if a file it would write
-  is missing or out of date. It checks what that command would generate, so give it the
-  same flags as the `go:generate` line.
+- `doppel gen -check` writes and removes nothing, and exits with status 1 if a file it
+  would write is missing or out of date, or a file it would remove is still there. It
+  checks what that command would do, so give it the same flags as the `go:generate`
+  line.
+- After changing an `-o` name, the file with the old name stays: neither `gen` nor
+  `-check` can tell it from the file of another `go:generate` line. Run `doppel clean`,
+  then `go generate ./...`.
 - To check every `go:generate` line at once, in CI for example, regenerate and fail on
   any change:
 

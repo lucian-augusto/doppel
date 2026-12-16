@@ -63,10 +63,17 @@ type File struct {
 	Path    string // absolute path the file should be written to
 	Content []byte
 	Mocks   []string
+	// Obsolete marks a file this configuration generated before, in a package
+	// that now has nothing to mock: it should be removed. Content and Mocks
+	// are empty.
+	Obsolete bool
 }
 
 // Generate loads the packages and returns one file per package that has
-// interfaces to mock.
+// interfaces to mock. For a package that has none, it returns an Obsolete
+// file if the package's directory holds a generated file named Output, left
+// from an earlier run. Generated files with other names are never returned:
+// another go:generate line may write them.
 func Generate(cfg Config) ([]File, error) {
 	if len(cfg.Patterns) == 0 {
 		cfg.Patterns = []string{"."}
@@ -151,6 +158,9 @@ func Generate(cfg Config) ([]File, error) {
 		}
 		targets = append(targets, foreignTargets...) // only when p is the one package
 		if len(targets) == 0 {
+			if path, ok := leftover(p, cfg.Output); ok {
+				files = append(files, File{Path: path, Obsolete: true})
+			}
 			continue
 		}
 		f, err := generatePackage(p, targets, cfg.Output)
@@ -177,6 +187,29 @@ func Generate(cfg Config) ([]File, error) {
 			strings.Join(cfg.Patterns, " "), Directive)
 	}
 	return files, nil
+}
+
+// leftover returns the path of the generated file named output in p's
+// directory, if there is one.
+func leftover(p *packages.Package, output string) (string, bool) {
+	dir := packageDir(p)
+	if dir == "" {
+		return "", false
+	}
+	path := filepath.Join(dir, output)
+	src, err := os.ReadFile(path)
+	if err != nil || !hasHeader(src) {
+		return "", false
+	}
+	return path, true
+}
+
+// packageDir returns the directory holding p's files.
+func packageDir(p *packages.Package) string {
+	if p.Dir == "" && len(p.GoFiles) > 0 {
+		return filepath.Dir(p.GoFiles[0])
+	}
+	return p.Dir
 }
 
 // Generated returns the files doppel generated in the directories of the
@@ -974,10 +1007,7 @@ func generatePackage(p *packages.Package, targets []target, output string) (File
 	if err != nil {
 		return File{}, fmt.Errorf("format generated code for %s: %w\n%s", p.PkgPath, err, buf.Bytes())
 	}
-	dir := p.Dir
-	if dir == "" && len(p.GoFiles) > 0 {
-		dir = filepath.Dir(p.GoFiles[0])
-	}
+	dir := packageDir(p)
 	var mocks []string
 	for _, m := range data.Mocks {
 		mocks = append(mocks, m.Name)
