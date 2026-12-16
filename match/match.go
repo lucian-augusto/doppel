@@ -21,6 +21,16 @@
 // has a method Equal(T) bool, such as time.Time or net.IP, is compared with
 // that method, at every level of a struct, slice or map, unexported fields
 // included.
+//
+// # Types of your own
+//
+// A matcher's type must be the argument's: a mocked method taking an OrderID,
+// declared as type OrderID string, needs a Matcher[OrderID]. The string
+// matchers work for such types. Go infers their type from the argument, so
+// name the type or convert the argument:
+//
+//	repo.When().FindMatching(match.HasPrefix[OrderID]("o-"))
+//	repo.When().FindMatching(match.HasPrefix(OrderID("o-")))
 package match
 
 import (
@@ -112,32 +122,36 @@ func described[T any](pred func(T) bool, name string, args ...any) Matcher[T] {
 }
 
 // ---------------------------------------------------------------------------
-// Strings
+// Strings: generic over ~string, see "Types of your own" in the package doc.
 
-// HasPrefix matches strings that start with prefix.
-func HasPrefix(prefix string) Matcher[string] {
-	return described(func(s string) bool { return strings.HasPrefix(s, prefix) }, "HasPrefix", prefix)
+// HasPrefix matches strings that start with prefix. For a string type of your
+// own, name it: match.HasPrefix[OrderID]("o-").
+func HasPrefix[S ~string](prefix S) Matcher[S] {
+	return described(func(s S) bool { return strings.HasPrefix(string(s), string(prefix)) }, "HasPrefix", prefix)
 }
 
 // HasSuffix matches strings that end with suffix.
-func HasSuffix(suffix string) Matcher[string] {
-	return described(func(s string) bool { return strings.HasSuffix(s, suffix) }, "HasSuffix", suffix)
+func HasSuffix[S ~string](suffix S) Matcher[S] {
+	return described(func(s S) bool { return strings.HasSuffix(string(s), string(suffix)) }, "HasSuffix", suffix)
 }
 
 // ContainsSubstring matches strings that contain substr.
-func ContainsSubstring(substr string) Matcher[string] {
-	return described(func(s string) bool { return strings.Contains(s, substr) }, "ContainsSubstring", substr)
+func ContainsSubstring[S ~string](substr S) Matcher[S] {
+	return described(func(s S) bool { return strings.Contains(string(s), string(substr)) }, "ContainsSubstring", substr)
 }
 
 // MatchesRegexp matches strings that contain a match of the regular
 // expression pattern. Anchor it with ^ and $ to match the whole string. It
 // panics if pattern doesn't compile.
-func MatchesRegexp(pattern string) Matcher[string] {
-	re, err := regexp.Compile(pattern)
+//
+// The pattern has the type of the strings matched, so that Go can infer it:
+// match.MatchesRegexp[OrderID]("^o-[0-9]+$") for a string type of your own.
+func MatchesRegexp[S ~string](pattern S) Matcher[S] {
+	re, err := regexp.Compile(string(pattern))
 	if err != nil {
 		panic(fmt.Sprintf("doppel: MatchesRegexp(%q): %v", pattern, err))
 	}
-	return described(re.MatchString, "MatchesRegexp", pattern)
+	return described(func(s S) bool { return re.MatchString(string(s)) }, "MatchesRegexp", pattern)
 }
 
 // ---------------------------------------------------------------------------

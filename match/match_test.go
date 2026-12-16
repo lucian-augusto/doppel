@@ -60,6 +60,27 @@ func TestSame(t *testing.T) {
 	}
 }
 
+type orderID string
+
+// TestStringMatchersOnOwnTypes covers string types of your own, as a mocked
+// method's parameter can have: they need a Matcher[orderID].
+func TestStringMatchersOnOwnTypes(t *testing.T) {
+	func(Matcher[string]) {}(HasPrefix("o-")) // an untyped constant still gives a Matcher[string]
+	check(t, HasPrefix[orderID]("o-"), `HasPrefix("o-")`, []orderID{"o-1"}, []orderID{"x-1"})
+	check(t, HasPrefix(orderID("o-")), `HasPrefix("o-")`, []orderID{"o-1"}, []orderID{"x-1"})
+	check(t, HasSuffix[orderID]("-9"), `HasSuffix("-9")`, []orderID{"o-9"}, []orderID{"o-1"})
+	check(t, ContainsSubstring[orderID]("-"), `ContainsSubstring("-")`, []orderID{"o-1"}, []orderID{"o1"})
+	check(t, MatchesRegexp[orderID](`^o-\d+$`), `MatchesRegexp("^o-\\d+$")`, []orderID{"o-1"}, []orderID{"o-"})
+	check(t, Not(HasPrefix[orderID]("o-")), `Not(HasPrefix("o-"))`, []orderID{"x"}, []orderID{"o-1"})
+
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), `MatchesRegexp("(")`) {
+			t.Errorf("panic = %v, want one naming the pattern", r)
+		}
+	}()
+	MatchesRegexp[orderID]("(")
+}
+
 func TestStringMatchers(t *testing.T) {
 	check(
 		t,

@@ -356,7 +356,8 @@ can't work.
   `ContainsSubstring`, `MatchesRegexp`...), ordered values (`GreaterThan`, `Between`...),
   collections (`HasLength`, `Contains`), errors (`ErrorIs`), and `That` for anything else,
   combined with `And`, `Or` and `Not`. `Eq` uses a type's `Equal` method where it has one,
-  so two `time.Time` values for the same instant match.
+  so two `time.Time` values for the same instant match. The string matchers also take
+  string types of your own: `match.HasPrefix[OrderID]("o-")`.
 - **Sequential and dynamic answers**: `Times`, `Once`, `AnyTimes`, `Do`.
 - **Argument captors**: `mock.Captor[T]()`.
 - **Verification after the fact**: `Verify().Save(...).Never()`, `Times`,

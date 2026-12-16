@@ -22,6 +22,12 @@ versions may contain breaking changes; they will be listed here.
 - Generated files record the command that wrote them on their second line, such as
   `// doppel gen -i Repo`. Regenerate your mocks once with `go generate ./...`:
   `doppel check` reports files without it.
+- `match.HasPrefix`, `HasSuffix`, `ContainsSubstring` and `MatchesRegexp` are generic
+  over `~string`, so they match string types of your own, such as a mocked method's
+  `OrderID` parameter: `match.HasPrefix[OrderID]("o-")`, or `match.HasPrefix(OrderID("o-"))`.
+  Calls with a plain string, such as `match.HasPrefix("o-")`, still give a
+  `Matcher[string]` and don't change; only code using these functions as values, such
+  as `f := match.HasPrefix`, needs a type argument.
 
 ## [0.5.0] - 2026-12-15
 
