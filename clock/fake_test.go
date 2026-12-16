@@ -419,3 +419,46 @@ func TestFakeWithTimeoutCauseWhenDone(t *testing.T) {
 		t.Errorf("Cause after Done = %v, want context.DeadlineExceeded", err)
 	}
 }
+
+// TestFakeWithTimeoutRealParentDeadline has a parent whose deadline is in
+// real time, which can't be compared with the Fake's.
+func TestFakeWithTimeoutRealParentDeadline(t *testing.T) {
+	f := NewFake(t, time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
+	parent, cancelParent := context.WithTimeout(t.Context(), time.Minute)
+	defer cancelParent()
+	ctx, cancel := f.WithTimeout(parent, time.Hour)
+	defer cancel()
+	if d, _ := ctx.Deadline(); !d.Equal(f.Now().Add(time.Hour)) {
+		t.Errorf("Deadline = %s, want the fake one", d)
+	}
+	f.Advance(time.Hour)
+	if ctx.Err() != context.DeadlineExceeded {
+		t.Errorf("Err = %v after Advance", ctx.Err())
+	}
+
+	// Nor can another Fake's.
+	other := NewFake(t, time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	otherCtx, cancelOther := other.WithTimeout(t.Context(), time.Second)
+	defer cancelOther()
+	ctx, cancel = f.WithTimeout(otherCtx, time.Hour)
+	defer cancel()
+	if d, _ := ctx.Deadline(); !d.Equal(f.Now().Add(time.Hour)) {
+		t.Errorf("with another Fake's parent: Deadline = %s, want this one's", d)
+	}
+}
+
+func TestFakeWithTimeoutDerivedParentDeadlineFirst(t *testing.T) {
+	f := NewFake(t, start)
+	p, cancel := f.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	parent, cancelParent := context.WithCancel(p) // derived: the deadline is still p's
+	defer cancelParent()
+	ctx, cancel := f.WithTimeout(parent, time.Hour)
+	defer cancel()
+	if d, _ := ctx.Deadline(); !d.Equal(start.Add(time.Second)) {
+		t.Errorf("Deadline = %s, want the parent's", d)
+	}
+	if f.Pending() != 1 {
+		t.Errorf("Pending = %d, want only the parent's deadline", f.Pending())
+	}
+}

@@ -167,13 +167,19 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // method returns deadline.
 //
 // As with context.WithDeadline, if parent's deadline is earlier, the context
-// is a plain context.WithCancel(parent). A context derived from this one, with
+// is a plain context.WithCancel(parent); this only applies to a deadline on
+// the same Fake. A deadline in real time, from context.WithTimeout, can't be
+// compared with the fake one: the context keeps its own, and still ends when
+// parent does. A context derived from this one, with
 // context.WithCancel for example, is cancelled on a goroutine of its own just
 // after this one, as for any Context the context package didn't create: wait
 // on its Done channel rather than check its Err right after Advance.
 func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
 	if d, ok := parent.Deadline(); ok && !d.After(deadline) {
-		return context.WithCancel(parent)
+		if pc, _ := parent.Value(fakeContextKey{}).(*fakeContext); pc != nil && pc.timer.f == f &&
+			pc.deadline.Equal(d) {
+			return context.WithCancel(parent) // the parent's fake deadline comes first
+		}
 	}
 	inner, cancel := context.WithCancelCause(parent)
 	c := &fakeContext{Context: inner, cancel: cancel, deadline: deadline, done: make(chan struct{})}
@@ -324,6 +330,17 @@ type fakeContext struct {
 
 	mu  sync.Mutex
 	err error
+}
+
+// fakeContextKey is the Value key under which a fakeContext gives itself,
+// for contexts derived from it too.
+type fakeContextKey struct{}
+
+func (c *fakeContext) Value(key any) any {
+	if key == (fakeContextKey{}) {
+		return c
+	}
+	return c.Context.Value(key)
 }
 
 func (c *fakeContext) Deadline() (time.Time, bool) { return c.deadline, true }
