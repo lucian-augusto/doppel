@@ -17,10 +17,11 @@ import (
 // interfaces to mock.
 var ErrNothingToMock = errors.New("no interfaces to mock")
 
-// Command returns the command that generates cfg's file for one package, run
-// in the package's directory, as recorded on the line after Header: doppel gen
-// followed by -i and -o when they aren't the defaults. Patterns and Dir are
-// left out: each package's file only depends on that package.
+// Command returns cfg as a doppel gen command, as recorded on the line after
+// Header: doppel gen followed by -i and -o when they aren't the defaults.
+// Patterns and Dir are left out. Generate records, in each package's file,
+// the command that generates that file in the package's directory: its -i
+// lists only the names found in that package.
 func Command(cfg Config) string {
 	cmd := "doppel gen"
 	if names := interfaceNames(cfg.Interfaces); len(names) > 0 {

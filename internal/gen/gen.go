@@ -154,7 +154,16 @@ func Generate(cfg Config) ([]File, error) {
 		if len(targets) == 0 {
 			continue
 		}
-		f, err := generatePackage(p, targets, cfg.Output, Command(cfg))
+		// The file records the command that generates it in p alone: the -i
+		// names found in p, and other packages' interfaces, which only go
+		// into the one package given.
+		var recorded []string
+		for _, sp := range specs {
+			if sp.Path != "" || slices.Contains(names, sp.Name) {
+				recorded = append(recorded, sp.Arg)
+			}
+		}
+		f, err := generatePackage(p, targets, cfg.Output, Command(Config{Interfaces: recorded, Output: cfg.Output}))
 		if err != nil {
 			errs = append(errs, err)
 			continue

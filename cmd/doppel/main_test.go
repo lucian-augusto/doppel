@@ -428,3 +428,62 @@ func TestCheckReportsEachPackage(t *testing.T) {
 		t.Errorf("stdout %q: want one failure, for c only", out)
 	}
 }
+
+// TestRecordedCommandPerPackage generates mocks for interfaces named with -i
+// in several packages with one command.
+func TestRecordedCommandPerPackage(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/tmp\n\ngo 1.26\n")
+	write("a/a.go", "package a\n\ntype Repo interface{ Get() int }\n")
+	write("b/b.go", "package b\n\ntype Store interface{ Put(int) }\n")
+	write("c/c.go", "package c\n\ntype Cache interface{ Del() }\n")
+	t.Chdir(dir)
+	if code, _, errOut := runCLI("gen", "-i", "Repo,Store=Shop,Cache", "./..."); code != 0 {
+		t.Fatalf("gen: code %d, stderr %q", code, errOut)
+	}
+
+	for pkg, want := range map[string]string{
+		"a": "// doppel gen -i Repo", "b": "// doppel gen -i Store=Shop", "c": "// doppel gen -i Cache",
+	} {
+		path := filepath.Join(dir, pkg, "doppel_mocks_test.go")
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Split(string(src), "\n")[1]; got != want {
+			t.Errorf("%s records %q, want %q", pkg, got, want)
+		}
+		// The recorded command, run in the package alone, writes the same file.
+		cfg, ok, err := gen.Recorded(src)
+		if !ok || err != nil {
+			t.Fatalf("%s: Recorded: %v, %v", pkg, ok, err)
+		}
+		cfg.Dir = filepath.Join(dir, pkg)
+		files, err := gen.Generate(cfg)
+		if err != nil || len(files) != 1 || files[0].Path != path || !bytes.Equal(files[0].Content, src) {
+			t.Errorf("%s: regenerating alone: %d files, err %v; want the same file", pkg, len(files), err)
+		}
+	}
+
+	// c can no longer be mocked: a and b are still checked on their own.
+	write("c/c.go", "package c\n")
+	write("c/c_"+runtime.GOOS+".go", "package c\n\ntype Cache interface{ Del() }\n")
+	code, out, errOut := runCLI("check", "./...")
+	out = filepath.ToSlash(out)
+	if code != 1 || !strings.Contains(out, "doppel: a/doppel_mocks_test.go is up to date (MockRepo)\n") ||
+		!strings.Contains(out, "doppel: b/doppel_mocks_test.go is up to date (MockShop)\n") ||
+		!strings.Contains(out, "doppel: c/doppel_mocks_test.go can't be checked: ") ||
+		strings.Count(out, "can't be checked") != 1 {
+		t.Errorf("check: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
