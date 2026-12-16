@@ -402,3 +402,20 @@ func TestFakeWithTimeoutParentAlreadyCanceled(t *testing.T) {
 		t.Errorf("Err = %v", ctx.Err())
 	}
 }
+
+// TestFakeWithTimeoutCauseWhenDone checks that the cause is set by the time
+// Done closes, for a goroutine woken by it.
+func TestFakeWithTimeoutCauseWhenDone(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	causes := make(chan error)
+	go func() {
+		<-ctx.Done()
+		causes <- context.Cause(ctx)
+	}()
+	f.Advance(time.Minute)
+	if err := <-causes; !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Cause after Done = %v, want context.DeadlineExceeded", err)
+	}
+}

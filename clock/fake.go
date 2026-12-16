@@ -339,15 +339,15 @@ func (c *fakeContext) String() string {
 	return fmt.Sprintf("clock.Fake.WithDeadline(%s)", c.deadline.Format(time.RFC3339Nano))
 }
 
-// finish ends the context with err, unless it has ended already.
+// finish ends the context with err, unless it has ended already. Err and
+// the cause (inner's) are set before Done closes, as in the context package.
 func (c *fakeContext) finish(err error) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.err != nil {
-		c.mu.Unlock()
 		return
 	}
 	c.err = err
-	close(c.done)
-	c.mu.Unlock()
 	c.cancel(err)
+	close(c.done)
 }
