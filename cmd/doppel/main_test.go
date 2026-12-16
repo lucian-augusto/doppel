@@ -235,16 +235,21 @@ func TestLeftoverFiles(t *testing.T) {
 		}
 	}
 	t.Chdir(dir)
+	// Paths are printed with the OS separator: compare them with slashes.
+	genCmd := func(args ...string) (int, string, string) {
+		code, out, errOut := runCLI(append([]string{"gen"}, args...)...)
+		return code, filepath.ToSlash(out), errOut
+	}
 	exists := func(name string) bool {
 		_, err := os.Stat(filepath.Join(dir, name))
 		return err == nil
 	}
 
-	if code, _, errOut := runCLI("gen", "./..."); code != 0 {
+	if code, _, errOut := genCmd("./..."); code != 0 {
 		t.Fatalf("gen: code %d, stderr %q", code, errOut)
 	}
 	// A second go:generate line's file, with another name, is never a leftover.
-	if code, _, errOut := runCLI("gen", "-i", "B", "-o", "other_mocks_test.go", "./x"); code != 0 {
+	if code, _, errOut := genCmd("-i", "B", "-o", "other_mocks_test.go", "./x"); code != 0 {
 		t.Fatalf("gen -o: code %d, stderr %q", code, errOut)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "x/x.go"), []byte("package x\n\ntype A interface{ Do() }\n\n"+
@@ -252,7 +257,7 @@ func TestLeftoverFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := runCLI("gen", "-check", "./...")
+	code, out, errOut := genCmd("-check", "./...")
 	want := "doppel: x/doppel_mocks_test.go is no longer generated\n" +
 		"doppel: y/doppel_mocks_test.go is up to date (MockC)\n"
 	if code != 1 || out != want || !strings.Contains(errOut, "1 of 2 files") {
@@ -262,7 +267,7 @@ func TestLeftoverFiles(t *testing.T) {
 		t.Fatal("-check removed the leftover file")
 	}
 
-	code, out, errOut = runCLI("gen", "./...")
+	code, out, errOut = genCmd("./...")
 	want = "doppel: removed x/doppel_mocks_test.go (no longer generated)\n" +
 		"doppel: y/doppel_mocks_test.go is up to date (MockC)\n"
 	if code != 0 || out != want {
@@ -271,7 +276,7 @@ func TestLeftoverFiles(t *testing.T) {
 	if exists("x/doppel_mocks_test.go") || !exists("x/other_mocks_test.go") {
 		t.Error("gen removed the wrong files")
 	}
-	if code, _, _ := runCLI("gen", "-check", "./..."); code != 0 {
+	if code, _, _ := genCmd("-check", "./..."); code != 0 {
 		t.Errorf("-check after gen: code %d", code)
 	}
 
@@ -280,11 +285,11 @@ func TestLeftoverFiles(t *testing.T) {
 		0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errOut = runCLI("gen", "./...")
+	code, out, errOut = genCmd("./...")
 	if code != 0 || out != "doppel: removed y/doppel_mocks_test.go (no longer generated)\n" {
 		t.Errorf("gen with only a leftover: code %d, stdout %q, stderr %q", code, out, errOut)
 	}
-	code, _, errOut = runCLI("gen", "./...")
+	code, _, errOut = genCmd("./...")
 	if code != 1 || !strings.Contains(errOut, "no interfaces to mock") {
 		t.Errorf("gen with nothing left: code %d, stderr %q", code, errOut)
 	}
