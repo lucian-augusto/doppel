@@ -1,0 +1,242 @@
+package gen
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// ErrNothingToMock is returned by Generate when the packages have no
+// interfaces to mock.
+var ErrNothingToMock = errors.New("no interfaces to mock")
+
+// Command returns the command that generates cfg's file for one package, run
+// in the package's directory, as recorded on the line after Header: doppel gen
+// followed by -i and -o when they aren't the defaults. Patterns and Dir are
+// left out: each package's file only depends on that package.
+func Command(cfg Config) string {
+	cmd := "doppel gen"
+	if names := interfaceNames(cfg.Interfaces); len(names) > 0 {
+		cmd += " -i " + quoteArg(strings.Join(names, ","))
+	}
+	if cfg.Output != "" && cfg.Output != DefaultOutput {
+		cmd += " -o " + quoteArg(cfg.Output)
+	}
+	return cmd
+}
+
+// interfaceNames returns names trimmed, without empty ones.
+func interfaceNames(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// quoteArg quotes s, Go style, if it wouldn't read back as one argument.
+func quoteArg(s string) string {
+	if s == "" || strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r == '"' || r == '\\' || r > '~' }) {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+// Recorded returns the configuration recorded in a generated file: its
+// Interfaces and Output, for the package in the file's directory. ok is false
+// if src doesn't record one, as in files from doppel v0.5.0 and earlier.
+func Recorded(src []byte) (cfg Config, ok bool, err error) {
+	lines := strings.Split(string(src), "\n")
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, "\r") == Header })
+	if i < 0 || i+1 == len(lines) {
+		return Config{}, false, nil
+	}
+	rest, ok := strings.CutPrefix(strings.TrimRight(lines[i+1], "\r"), "// doppel gen")
+	if !ok || (rest != "" && rest[0] != ' ') {
+		return Config{}, false, nil
+	}
+	args, err := splitArgs(rest)
+	if err != nil {
+		return Config{}, false, err
+	}
+	cfg = Config{Output: DefaultOutput}
+	for len(args) > 0 {
+		if len(args) == 1 {
+			return Config{}, false, fmt.Errorf("recorded command: %s needs a value", args[0])
+		}
+		switch args[0] {
+		case "-i":
+			cfg.Interfaces = interfaceNames(strings.Split(args[1], ","))
+		case "-o":
+			cfg.Output = args[1]
+		default:
+			return Config{}, false, fmt.Errorf("recorded command: unknown flag %s", args[0])
+		}
+		args = args[2:]
+	}
+	return cfg, true, nil
+}
+
+// splitArgs splits s at spaces, reading quoted arguments as quoteArg writes
+// them.
+func splitArgs(s string) ([]string, error) {
+	var args []string
+	for {
+		s = strings.TrimLeft(s, " ")
+		if s == "" {
+			return args, nil
+		}
+		if s[0] != '"' {
+			arg, rest, _ := strings.Cut(s, " ")
+			args, s = append(args, arg), rest
+			continue
+		}
+		quoted, err := strconv.QuotedPrefix(s)
+		if err != nil {
+			return nil, fmt.Errorf("recorded command: %w", err)
+		}
+		arg, _ := strconv.Unquote(quoted)
+		args, s = append(args, arg), s[len(quoted):]
+	}
+}
+
+// Status is what Check found for one file.
+type Status int
+
+// The statuses Check reports.
+const (
+	UpToDate   Status = iota // regenerating it gives the same content
+	OutOfDate                // regenerating it gives different content
+	Empty                    // its recorded command generates nothing anymore
+	Unrecorded               // it doesn't record its command: written by doppel v0.5.0 or earlier
+	Missing                  // a package has marked interfaces but no file generated from them
+	Failed                   // regenerating it fails; Err says why
+)
+
+// Result is the state of one generated file.
+type Result struct {
+	Path   string
+	Status Status
+	Mocks  []string // the mocks the file holds once regenerated
+	Err    error    // for Failed
+}
+
+// Check compares the generated files in the directories of the packages that
+// patterns match with what their recorded commands generate now, without
+// writing anything. It also reports, as Missing, each package with interfaces
+// marked //doppel:mock that has no file generated from the markers. Results
+// are sorted by path.
+func Check(dir string, patterns []string) ([]Result, error) {
+	paths, err := Generated(dir, patterns)
+	if err != nil {
+		return nil, err
+	}
+	var results []Result
+	type group struct {
+		cfg   Config
+		paths []string
+	}
+	groups := map[string]*group{} // by recorded command
+	var order []string
+	// Directories with a file generated from the markers, or with a file whose
+	// command is unknown, which may be one: Missing isn't reported for them.
+	markerDirs := map[string]bool{}
+	for _, path := range paths {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		cfg, ok, err := Recorded(src)
+		switch {
+		case err != nil:
+			markerDirs[filepath.Dir(path)] = true
+			results = append(results, Result{Path: path, Status: Failed, Err: err})
+			continue
+		case !ok:
+			markerDirs[filepath.Dir(path)] = true
+			results = append(results, Result{Path: path, Status: Unrecorded})
+			continue
+		}
+		if len(cfg.Interfaces) == 0 {
+			markerDirs[filepath.Dir(path)] = true
+		}
+		// Mocks of other packages' interfaces are written into exactly one
+		// package, so each such file is regenerated on its own.
+		key := Command(cfg)
+		if foreign(cfg) {
+			key += "\x00" + filepath.Dir(path)
+		}
+		g := groups[key]
+		if g == nil {
+			g = &group{cfg: cfg}
+			groups[key] = g
+			order = append(order, key)
+		}
+		g.paths = append(g.paths, path)
+	}
+
+	for _, key := range order {
+		g := groups[key]
+		cfg := g.cfg
+		cfg.Dir = dir
+		for _, p := range g.paths {
+			cfg.Patterns = append(cfg.Patterns, filepath.Dir(p))
+		}
+		files, err := Generate(cfg)
+		if err != nil && !errors.Is(err, ErrNothingToMock) {
+			for _, p := range g.paths {
+				results = append(results, Result{Path: p, Status: Failed, Err: err})
+			}
+			continue
+		}
+		byPath := map[string]File{}
+		for _, f := range files {
+			byPath[f.Path] = f
+		}
+		for _, p := range g.paths {
+			f, ok := byPath[p]
+			if !ok {
+				results = append(results, Result{Path: p, Status: Empty})
+				continue
+			}
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return nil, err
+			}
+			r := Result{Path: p, Status: UpToDate, Mocks: f.Mocks}
+			if !bytes.Equal(src, f.Content) {
+				r.Status = OutOfDate
+			}
+			results = append(results, r)
+		}
+	}
+
+	// Packages with marked interfaces need a file generated from the markers.
+	files, err := Generate(Config{Dir: dir, Patterns: patterns})
+	if err != nil && !errors.Is(err, ErrNothingToMock) {
+		return nil, err
+	}
+	for _, f := range files {
+		if !markerDirs[filepath.Dir(f.Path)] {
+			results = append(results, Result{Path: f.Path, Status: Missing, Mocks: f.Mocks})
+		}
+	}
+	slices.SortFunc(results, func(a, b Result) int { return strings.Compare(a.Path, b.Path) })
+	return results, nil
+}
+
+// foreign reports whether cfg names an interface of another package.
+func foreign(cfg Config) bool {
+	specs, err := parseInterfaces(cfg.Interfaces)
+	if err != nil {
+		return true // regenerated on its own, where the error is reported
+	}
+	return slices.ContainsFunc(specs, func(sp ifaceSpec) bool { return sp.Path != "" })
+}
