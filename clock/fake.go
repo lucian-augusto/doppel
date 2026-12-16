@@ -170,10 +170,13 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // is a plain context.WithCancel(parent); this only applies to a deadline on
 // the same Fake. A deadline in real time, from context.WithTimeout, can't be
 // compared with the fake one: the context keeps its own, and still ends when
-// parent does. A context derived from this one, with
-// context.WithCancel for example, is cancelled on a goroutine of its own just
-// after this one, as for any Context the context package didn't create: wait
-// on its Done channel rather than check its Err right after Advance.
+// parent does.
+//
+// When the deadline passes or the context is cancelled, contexts derived from
+// it are cancelled too before Advance, Set or the cancel func returns, with
+// the same Err, as in the context package. When parent is cancelled, the
+// context reports it as soon as anyone calls its Err or Done; contexts derived
+// from it follow on a goroutine of their own just after.
 func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
 	if d, ok := parent.Deadline(); ok && !d.After(deadline) {
 		if pc, _ := parent.Value(fakeContextKey{}).(*fakeContext); pc != nil && pc.timer.f == f &&
@@ -319,8 +322,12 @@ func (t fakeTicker) Reset(d time.Duration) {
 // Its Done channel is its own, rather than inner's, so that the context
 // package sees it as a Context it didn't create: contexts derived from it
 // are then cancelled with its Err, context.DeadlineExceeded, rather than
-// with inner's, context.Canceled. Value is inner's, so context.Cause finds
-// inner's cause.
+// with inner's, context.Canceled. They register with its AfterFunc method,
+// which the context package looks for, and finish cancels them before it
+// returns. Value is inner's, so context.Cause finds inner's cause.
+//
+// inner follows parent synchronously, as the context package's contexts do:
+// Err and Done check it, so a cancelled parent shows at once.
 type fakeContext struct {
 	context.Context // inner: context.WithCancelCause(parent)
 	cancel          context.CancelCauseFunc
@@ -328,8 +335,9 @@ type fakeContext struct {
 	timer           *fakeTimer
 	done            chan struct{}
 
-	mu  sync.Mutex
-	err error
+	mu    sync.Mutex
+	err   error
+	funcs map[*func()]struct{} // registered with AfterFunc, run by finish
 }
 
 // fakeContextKey is the Value key under which a fakeContext gives itself,
@@ -344,12 +352,55 @@ func (c *fakeContext) Value(key any) any {
 }
 
 func (c *fakeContext) Deadline() (time.Time, bool) { return c.deadline, true }
-func (c *fakeContext) Done() <-chan struct{}       { return c.done }
+
+func (c *fakeContext) Done() <-chan struct{} {
+	c.followParent()
+	return c.done
+}
 
 func (c *fakeContext) Err() error {
+	c.followParent()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.err
+}
+
+// followParent finishes the context if inner, and so parent, is done.
+func (c *fakeContext) followParent() {
+	c.mu.Lock()
+	finished := c.err != nil
+	c.mu.Unlock()
+	if finished {
+		return
+	}
+	if err := c.Context.Err(); err != nil {
+		c.finish(err)
+		c.timer.Stop()
+	}
+}
+
+// AfterFunc arranges for f to run when the context is done, as
+// context.AfterFunc does. The context package calls it for the contexts
+// derived from this one, so that finish cancels them.
+func (c *fakeContext) AfterFunc(f func()) (stop func() bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		go f()
+		return func() bool { return false }
+	}
+	if c.funcs == nil {
+		c.funcs = map[*func()]struct{}{}
+	}
+	key := &f
+	c.funcs[key] = struct{}{}
+	return func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, ok := c.funcs[key]
+		delete(c.funcs, key)
+		return ok
+	}
 }
 
 func (c *fakeContext) String() string {
@@ -357,14 +408,22 @@ func (c *fakeContext) String() string {
 }
 
 // finish ends the context with err, unless it has ended already. Err and
-// the cause (inner's) are set before Done closes, as in the context package.
+// the cause (inner's) are set before Done closes, as in the context package,
+// and the AfterFunc functions, which cancel derived contexts, run before it
+// returns. It may run with the Fake's lock held: none of this calls the Fake.
 func (c *fakeContext) finish(err error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.err != nil {
+		c.mu.Unlock()
 		return
 	}
 	c.err = err
 	c.cancel(err)
 	close(c.done)
+	funcs := c.funcs
+	c.funcs = nil
+	c.mu.Unlock()
+	for f := range funcs {
+		(*f)()
+	}
 }

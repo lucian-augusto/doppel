@@ -327,12 +327,22 @@ func TestFakeWithTimeoutParentCanceled(t *testing.T) {
 	defer cancel()
 	errStop := errors.New("stop")
 	cancelParent(errStop)
-	done(t, ctx)
+	// At once, as in the context package.
 	if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), errStop) {
 		t.Errorf("Err = %v, Cause = %v", ctx.Err(), context.Cause(ctx))
 	}
-	for f.Pending() != 0 { // the deadline is dropped just after
-		time.Sleep(time.Millisecond)
+	if f.Pending() != 0 {
+		t.Errorf("Pending = %d after Err reported the parent's cancellation", f.Pending())
+	}
+
+	parent, cancelParent = context.WithCancelCause(t.Context())
+	ctx, cancel = f.WithTimeout(parent, time.Minute)
+	defer cancel()
+	cancelParent(errStop)
+	select {
+	case <-ctx.Done():
+	default:
+		t.Error("Done not closed right after the parent's cancel")
 	}
 }
 
@@ -358,13 +368,31 @@ func TestFakeWithTimeoutDerivedContexts(t *testing.T) {
 	defer cancel()
 	sub, cancelSub := context.WithCancel(ctx)
 	defer cancelSub()
-	f.Advance(time.Minute)
-	done(t, sub)
+	nested, cancelNested := f.WithTimeout(ctx, 30*time.Second) // a Fake context derived from one
+	defer cancelNested()
+	ran := make(chan struct{})
+	context.AfterFunc(ctx, func() { close(ran) })
+
+	f.Advance(30 * time.Second)
+	if nested.Err() != context.DeadlineExceeded || ctx.Err() != nil || sub.Err() != nil {
+		t.Fatalf("at 30s: nested %v, ctx %v, sub %v", nested.Err(), ctx.Err(), sub.Err())
+	}
+	f.Advance(30 * time.Second)
+	// Cancelled with ctx, before Advance returns, with its Err and Cause.
 	if sub.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(sub), context.DeadlineExceeded) {
 		t.Errorf("derived: Err = %v, Cause = %v; want context.DeadlineExceeded", sub.Err(), context.Cause(sub))
 	}
+	<-ran
 	if got := fmt.Sprint(ctx); !strings.HasPrefix(got, "clock.Fake.WithDeadline(2026-01-01T00:01:00Z)") {
 		t.Errorf("String = %q", got)
+	}
+
+	ctx, cancel = f.WithTimeout(t.Context(), time.Minute)
+	sub, cancelSub = context.WithCancel(ctx)
+	defer cancelSub()
+	cancel()
+	if sub.Err() != context.Canceled {
+		t.Errorf("derived, after cancel: Err = %v", sub.Err())
 	}
 }
 
