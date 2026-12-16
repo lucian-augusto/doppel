@@ -32,7 +32,6 @@
 package main
 
 import (
-	"bytes"
 	"flag"
 	"fmt"
 	"io"
@@ -97,7 +96,7 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, f := range files {
 		name, mocks := relative(f.Path), strings.Join(f.Mocks, ", ")
-		if old, err := os.ReadFile(f.Path); err == nil && bytes.Equal(old, f.Content) {
+		if old, err := os.ReadFile(f.Path); err == nil && gen.SameContent(old, f.Content) {
 			fmt.Fprintf(stdout, "doppel: %s is up to date (%s)\n", name, mocks)
 			continue
 		}

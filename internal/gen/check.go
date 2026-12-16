@@ -211,7 +211,7 @@ func Check(dir string, patterns []string) ([]Result, error) {
 				return nil, err
 			}
 			r := Result{Path: p, Status: UpToDate, Mocks: f.Mocks}
-			if !bytes.Equal(src, f.Content) {
+			if !SameContent(src, f.Content) {
 				r.Status = OutOfDate
 			}
 			results = append(results, r)
@@ -230,6 +230,13 @@ func Check(dir string, patterns []string) ([]Result, error) {
 	}
 	slices.SortFunc(results, func(a, b Result) int { return strings.Compare(a.Path, b.Path) })
 	return results, nil
+}
+
+// SameContent reports whether onDisk, a file as read, holds generated
+// content. Line endings don't count: a checkout with Git's core.autocrlf
+// turns the generated \n into \r\n.
+func SameContent(onDisk, generated []byte) bool {
+	return bytes.Equal(bytes.ReplaceAll(onDisk, []byte("\r\n"), []byte("\n")), generated)
 }
 
 // foreign reports whether cfg names an interface of another package.

@@ -300,3 +300,32 @@ func TestCleanErrors(t *testing.T) {
 		t.Errorf("missing package: code %d, stderr %q", code, errOut)
 	}
 }
+
+// TestCRLFCheckout is a checkout with Git's core.autocrlf, the default on
+// Windows: generated files have \r\n line endings.
+func TestCRLFCheckout(t *testing.T) {
+	dir := module(t)
+	path := filepath.Join(dir, "doppel_mocks_test.go")
+	if code, _, errOut := runCLI("gen"); code != 0 {
+		t.Fatalf("gen: code %d, stderr %q", code, errOut)
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crlf := bytes.ReplaceAll(src, []byte("\n"), []byte("\r\n"))
+	if err := os.WriteFile(path, crlf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	want := "doppel: doppel_mocks_test.go is up to date (MockGreeter)\n"
+	if code, out, errOut := runCLI("check"); code != 0 || out != want {
+		t.Errorf("check: code %d, stdout %q, stderr %q, want %q", code, out, errOut, want)
+	}
+	if code, out, errOut := runCLI("gen"); code != 0 || out != want {
+		t.Errorf("gen: code %d, stdout %q, stderr %q, want %q", code, out, errOut, want)
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, crlf) {
+		t.Error("gen rewrote the file")
+	}
+}
