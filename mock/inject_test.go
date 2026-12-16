@@ -308,3 +308,56 @@ func TestSetupPerSubtest(t *testing.T) {
 		t.Error("both cases got the same mock")
 	}
 }
+
+type mapStore map[string]string
+
+func (s mapStore) Get(key string) string { return s[key] }
+
+func TestUseIsOnlyForInjection(t *testing.T) {
+	ft := runFake(func(ft *fakeT) { newGreeter(ft, Use(mapStore{})) })
+	wantError(t, ft, "MockGreeter: mock.Use only applies to mock.Inject, mock.Setup and mock.Construct, not to a mock")
+}
+
+// TestInjectionOptions checks that Inject, Setup and Construct give the mocks
+// they create the mock options, and keep Use for themselves.
+func TestInjectionOptions(t *testing.T) {
+	type fixture struct {
+		G   *greeter
+		Svc *service
+	}
+	newHandler := func(g Greeter, s Store) *service { return &service{Greeter: g, Store: s} }
+	opts := []Option{Use(mapStore{"k": "v"}), Lenient(), {}} // the zero Option does nothing
+	for name, create := range map[string]func(ft *fakeT) *service{
+		"Inject": func(ft *fakeT) *service { return Inject[service](ft, opts...) },
+		"Setup":  func(ft *fakeT) *service { return Setup[fixture](ft, opts...).Svc },
+		"Construct": func(ft *fakeT) *service {
+			svc, _ := Construct[*service](ft, newHandler, opts...)
+			return svc
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ft := runFake(func(ft *fakeT) {
+				svc := create(ft)
+				if got := svc.Store.Get("k"); got != "v" {
+					ft.Errorf("Store.Get = %q: the Use value wasn't injected", got)
+				}
+				// Lenient: an unexpected call returns zero values.
+				if got, err := svc.Greeter.Greet("bob", 1); got != "" || err != nil {
+					ft.Errorf("Greet = %q, %v", got, err)
+				}
+			})
+			wantNoErrors(t, ft)
+		})
+	}
+}
+
+func TestZeroOption(t *testing.T) {
+	ft := runFake(func(ft *fakeT) {
+		g := newGreeter(ft, Option{})
+		g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil))
+		if got, _ := g.Greet("bob", 1); got != "hi" {
+			ft.Errorf("Greet = %q", got)
+		}
+	})
+	wantNoErrors(t, ft)
+}

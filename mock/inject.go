@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,22 +72,31 @@ func lookupMock(t reflect.Type) *registration {
 
 // Use supplies a real value to Inject, Setup and Construct: it fills any
 // field or constructor parameter of a matching type, taking precedence over
-// mocks.
+// mocks. It only applies to them: a mock's constructor given Use fails the
+// test.
 //
 //	svc := mock.Inject[Service](t, mock.Use(slog.New(slog.DiscardHandler)))
 func Use(v any) Option {
 	if v == nil {
 		panic("doppel: Use(nil): pass a typed value")
 	}
-	return Option{func(c *config) { c.uses = append(c.uses, v) }}
+	return Option{apply: func(c *config) { c.uses = append(c.uses, v) }, use: true}
 }
 
 func applyOptions(opts []Option) config {
 	var c config
 	for _, o := range opts {
-		o.apply(&c)
+		if o.apply != nil {
+			o.apply(&c)
+		}
 	}
 	return c
+}
+
+// mockOptions returns opts without the Use values, for the mocks that
+// injection creates.
+func mockOptions(opts []Option) []Option {
+	return slices.DeleteFunc(slices.Clone(opts), func(o Option) bool { return o.use })
 }
 
 // useFor returns the first Use value of exactly type t, or failing that the
@@ -189,6 +199,7 @@ func Inject[T any](t testing.TB, opts ...Option) *T {
 		return nil
 	}
 	cfg := applyOptions(opts)
+	opts = mockOptions(opts)
 	v := reflect.New(typ)
 	if n := fillStruct(t, v.Elem(), cfg, opts, nil); n == 0 {
 		t.Fatalf(
@@ -292,6 +303,7 @@ func Setup[F any](t testing.TB, opts ...Option) *F {
 		return nil
 	}
 	cfg := applyOptions(opts)
+	opts = mockOptions(opts)
 	f := reflect.New(typ)
 	fv := f.Elem()
 
@@ -372,6 +384,7 @@ func Construct[T any](t testing.TB, ctor any, opts ...Option) (T, *Mocks) {
 	}
 
 	cfg := applyOptions(opts)
+	opts = mockOptions(opts)
 	n := ct.NumIn()
 	if ct.IsVariadic() {
 		n--

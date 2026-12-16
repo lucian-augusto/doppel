@@ -29,6 +29,13 @@ versions may contain breaking changes; they will be listed here.
   `Matcher[string]` and don't change; only code using these functions as values, such
   as `f := match.HasPrefix`, needs a type argument.
 
+### Fixed
+
+- A mock constructor given `mock.Use`, which only applies to `Inject`, `Setup` and
+  `Construct`, now fails the test instead of ignoring it, and a zero `mock.Option{}` does
+  nothing instead of panicking. The docs now say that `Lenient` and `RecordAsPassed`,
+  passed to `Inject`, `Setup` or `Construct`, apply to every mock they create.
+
 ## [0.5.0] - 2026-12-15
 
 Requires Go 1.26 or newer. **Breaking:** the deprecated matchers in package `mock` are

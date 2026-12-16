@@ -7,9 +7,17 @@ import (
 )
 
 // Option configures a mock, or Inject, Setup and Construct. Create one with
-// Lenient or Use.
+// Lenient, RecordAsPassed or Use:
+//
+//   - Lenient and RecordAsPassed configure mocks. Passed to Inject, Setup or
+//     Construct, they apply to every mock those create, not to Use values.
+//   - Use only applies to Inject, Setup and Construct: a mock's constructor
+//     given one fails the test.
+//
+// The zero Option does nothing.
 type Option struct {
 	apply func(*config)
+	use   bool // made by Use: for injection, not for a mock
 }
 
 type config struct {
@@ -21,7 +29,7 @@ type config struct {
 // Lenient makes a mock behave like a Mockito mock: unexpected calls return
 // zero values instead of failing, and stubs are optional unless Times or
 // Once is set explicitly.
-func Lenient() Option { return Option{func(c *config) { c.lenient = true }} }
+func Lenient() Option { return Option{apply: func(c *config) { c.lenient = true }} }
 
 // RecordAsPassed makes a mock record its calls' arguments as passed, without
 // copying their slices and maps. Calls, captors, Verify and failure messages
@@ -31,7 +39,7 @@ func Lenient() Option { return Option{func(c *config) { c.lenient = true }} }
 // Use it only for a mock that receives large slices or maps in many calls,
 // where copying them costs noticeable time or memory. See "Recorded
 // arguments" in the package documentation.
-func RecordAsPassed() Option { return Option{func(c *config) { c.recordAsPassed = true }} }
+func RecordAsPassed() Option { return Option{apply: func(c *config) { c.recordAsPassed = true }} }
 
 // GeneratedCodeV1 marks the version of the engine for generated code that
 // this package provides. Generated files refer to it, so that files
@@ -66,7 +74,13 @@ func NewBase(t testing.TB, name string, opts ...Option) *Base {
 	t.Helper()
 	b := &Base{t: t, name: name}
 	for _, o := range opts {
-		o.apply(&b.cfg)
+		if o.use {
+			t.Fatalf("doppel: %s: mock.Use only applies to mock.Inject, mock.Setup and mock.Construct, "+
+				"not to a mock; pass the value to them", name)
+		}
+		if o.apply != nil {
+			o.apply(&b.cfg)
+		}
 	}
 	t.Cleanup(b.finish)
 	return b
