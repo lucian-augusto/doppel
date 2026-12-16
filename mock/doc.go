@@ -152,7 +152,10 @@
 //     parameter.
 //
 // Use supplies real values for the other dependencies, and Get retrieves a
-// mock. Unexported fields are filled too.
+// mock. Unexported fields are filled too. Lenient and RecordAsPassed, passed
+// to Inject, Setup or Construct, apply to every mock they create:
+//
+//	svc := mock.Inject[Checkout](t, mock.Use(logger), mock.Lenient())
 //
 // # Generated code
 //
