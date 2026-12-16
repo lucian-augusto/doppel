@@ -362,37 +362,87 @@ func TestFakeWithTimeoutParentDeadlineFirst(t *testing.T) {
 	}
 }
 
+// TestFakeWithTimeoutDerivedContexts pins down the documented behaviour of
+// contexts derived from a Fake context: they end with its Err and cause once
+// their Done is closed, which may be shortly after it.
 func TestFakeWithTimeoutDerivedContexts(t *testing.T) {
+	type key struct{}
+	derive := map[string]func(context.Context) (context.Context, context.CancelFunc){
+		"WithCancel": context.WithCancel,
+		"WithValue": func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithCancel(context.WithValue(ctx, key{}, 1))
+		},
+		"Fake.WithTimeout": func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return NewFake(t, start).WithTimeout(ctx, time.Hour) // a later deadline on another Fake
+		},
+	}
+	errStop := errors.New("stop")
+	for name, derive := range derive {
+		t.Run(name, func(t *testing.T) {
+			for _, tc := range []struct {
+				end       func(f *Fake, cancel context.CancelFunc, cancelParent context.CancelCauseFunc)
+				err, want error
+			}{
+				{func(f *Fake, _ context.CancelFunc, _ context.CancelCauseFunc) { f.Advance(time.Minute) },
+					context.DeadlineExceeded, context.DeadlineExceeded},
+				{func(_ *Fake, cancel context.CancelFunc, _ context.CancelCauseFunc) { cancel() },
+					context.Canceled, context.Canceled},
+				{func(_ *Fake, _ context.CancelFunc, cancelParent context.CancelCauseFunc) { cancelParent(errStop) },
+					context.Canceled, errStop},
+			} {
+				f := NewFake(t, start)
+				parent, cancelParent := context.WithCancelCause(t.Context())
+				ctx, cancel := f.WithTimeout(parent, time.Minute)
+				sub, cancelSub := derive(ctx)
+				tc.end(f, cancel, cancelParent)
+				if !errors.Is(ctx.Err(), tc.err) { // the Fake context itself: at once
+					t.Errorf("ctx: Err = %v, want %v", ctx.Err(), tc.err)
+				}
+				done(t, sub)
+				if !errors.Is(sub.Err(), tc.err) || !errors.Is(context.Cause(sub), tc.want) {
+					t.Errorf(
+						"derived: Err = %v, Cause = %v; want %v, %v",
+						sub.Err(),
+						context.Cause(sub),
+						tc.err,
+						tc.want,
+					)
+				}
+				cancelSub()
+				cancel()
+				cancelParent(nil)
+			}
+		})
+	}
+
+	ctx, cancel := NewFake(t, start).WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if got := fmt.Sprint(ctx); !strings.HasPrefix(got, "clock.Fake.WithDeadline(2026-01-01T00:01:00Z)") {
+		t.Errorf("String = %q", got)
+	}
+}
+
+func TestFakeWithTimeoutNestedAndAfterFunc(t *testing.T) {
 	f := NewFake(t, start)
 	ctx, cancel := f.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	sub, cancelSub := context.WithCancel(ctx)
-	defer cancelSub()
-	nested, cancelNested := f.WithTimeout(ctx, 30*time.Second) // a Fake context derived from one
+	nested, cancelNested := f.WithTimeout(ctx, 30*time.Second) // an earlier deadline on the same Fake
 	defer cancelNested()
 	ran := make(chan struct{})
 	context.AfterFunc(ctx, func() { close(ran) })
 
 	f.Advance(30 * time.Second)
-	if nested.Err() != context.DeadlineExceeded || ctx.Err() != nil || sub.Err() != nil {
-		t.Fatalf("at 30s: nested %v, ctx %v, sub %v", nested.Err(), ctx.Err(), sub.Err())
+	if nested.Err() != context.DeadlineExceeded || ctx.Err() != nil {
+		t.Fatalf("at 30s: nested %v, ctx %v", nested.Err(), ctx.Err())
 	}
 	f.Advance(30 * time.Second)
-	// Cancelled with ctx, before Advance returns, with its Err and Cause.
-	if sub.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(sub), context.DeadlineExceeded) {
-		t.Errorf("derived: Err = %v, Cause = %v; want context.DeadlineExceeded", sub.Err(), context.Cause(sub))
+	if ctx.Err() != context.DeadlineExceeded {
+		t.Errorf("at 1m: ctx %v", ctx.Err())
 	}
-	<-ran
-	if got := fmt.Sprint(ctx); !strings.HasPrefix(got, "clock.Fake.WithDeadline(2026-01-01T00:01:00Z)") {
-		t.Errorf("String = %q", got)
-	}
-
-	ctx, cancel = f.WithTimeout(t.Context(), time.Minute)
-	sub, cancelSub = context.WithCancel(ctx)
-	defer cancelSub()
-	cancel()
-	if sub.Err() != context.Canceled {
-		t.Errorf("derived, after cancel: Err = %v", sub.Err())
+	select {
+	case <-ran:
+	case <-time.After(5 * time.Second):
+		t.Error("context.AfterFunc didn't run")
 	}
 }
 

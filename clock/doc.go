@@ -64,4 +64,7 @@
 //
 //	ctx, cancel := c.WithTimeout(ctx, 5*time.Second) // not context.WithTimeout
 //	defer cancel()
+//
+// Contexts derived from such a context end shortly after it rather than at
+// once (see Fake.WithDeadline): clock.Test doesn't have that difference.
 package clock

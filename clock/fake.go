@@ -172,11 +172,18 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // compared with the fake one: the context keeps its own, and still ends when
 // parent does.
 //
-// When the deadline passes or the context is cancelled, contexts derived from
-// it are cancelled too before Advance, Set or the cancel func returns, with
-// the same Err, as in the context package. When parent is cancelled, the
-// context reports it as soon as anyone calls its Err or Done; contexts derived
-// from it follow on a goroutine of their own just after.
+// The context itself follows its deadline, its cancel func and parent
+// synchronously, as the context package's do: once Advance, Set, the cancel
+// func or parent's cancellation returns, Err and Done show it. If parent ended
+// first, Err and Cause are parent's.
+//
+// Contexts derived from it, with context.WithCancel or through
+// context.WithValue for example, end with the same Err, but shortly after
+// rather than at once: the context package only propagates synchronously
+// between its own contexts. Wait on their Done channel before checking them.
+// For code that derives contexts and needs the context package's exact
+// behaviour, use clock.Test, where context.WithTimeout itself runs on fake
+// time.
 func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
 	if d, ok := parent.Deadline(); ok && !d.After(deadline) {
 		if pc, _ := parent.Value(fakeContextKey{}).(*fakeContext); pc != nil && pc.timer.f == f &&
@@ -322,9 +329,11 @@ func (t fakeTicker) Reset(d time.Duration) {
 // Its Done channel is its own, rather than inner's, so that the context
 // package sees it as a Context it didn't create: contexts derived from it
 // are then cancelled with its Err, context.DeadlineExceeded, rather than
-// with inner's, context.Canceled. They register with its AfterFunc method,
-// which the context package looks for, and finish cancels them before it
-// returns. Value is inner's, so context.Cause finds inner's cause.
+// with inner's, context.Canceled. Those derived directly register with its
+// AfterFunc method, which the context package looks for, and finish cancels
+// them, saving a goroutine each; others, such as those derived through
+// context.WithValue, get a goroutine from the context package that waits on
+// Done. Value is inner's, so context.Cause finds inner's cause.
 //
 // inner follows parent synchronously, as the context package's contexts do:
 // Err and Done check it, so a cancelled parent shows at once.
