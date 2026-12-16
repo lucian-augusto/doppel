@@ -407,15 +407,20 @@ func (c *fakeContext) String() string {
 	return fmt.Sprintf("clock.Fake.WithDeadline(%s)", c.deadline.Format(time.RFC3339Nano))
 }
 
-// finish ends the context with err, unless it has ended already. Err and
-// the cause (inner's) are set before Done closes, as in the context package,
-// and the AfterFunc functions, which cancel derived contexts, run before it
-// returns. It may run with the Fake's lock held: none of this calls the Fake.
+// finish ends the context with err, unless it has ended already. If parent
+// has ended, inner has too, and its Err wins, as in the context package: the
+// cause is then the parent's. Err and the cause (inner's) are set before Done
+// closes, and the AfterFunc functions, which cancel derived contexts, run
+// before it returns. It may run with the Fake's lock held: none of this calls
+// the Fake.
 func (c *fakeContext) finish(err error) {
 	c.mu.Lock()
 	if c.err != nil {
 		c.mu.Unlock()
 		return
+	}
+	if innerErr := c.Context.Err(); innerErr != nil {
+		err = innerErr
 	}
 	c.err = err
 	c.cancel(err)

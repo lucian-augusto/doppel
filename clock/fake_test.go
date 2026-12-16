@@ -490,3 +490,31 @@ func TestFakeWithTimeoutDerivedParentDeadlineFirst(t *testing.T) {
 		t.Errorf("Pending = %d, want only the parent's deadline", f.Pending())
 	}
 }
+
+// TestFakeWithTimeoutParentEndsFirst checks that a parent that ended first
+// gives its Err, whatever ends the context afterwards.
+func TestFakeWithTimeoutParentEndsFirst(t *testing.T) {
+	f := NewFake(t, start)
+	parent, cancelParent := context.WithCancelCause(t.Context())
+	ctx, cancel := f.WithTimeout(parent, time.Minute)
+	defer cancel()
+	errStop := errors.New("stop")
+	cancelParent(errStop)
+	f.Advance(time.Minute) // without reading ctx in between
+	if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), errStop) {
+		t.Errorf("Err = %v, Cause = %v; want the parent's", ctx.Err(), context.Cause(ctx))
+	}
+
+	// A parent with a real deadline, run on fake time in a bubble.
+	Test(t, func(t *testing.T) {
+		f := NewFake(t, start)
+		parent, cancelParent := context.WithTimeout(t.Context(), time.Second)
+		defer cancelParent()
+		ctx, cancel := f.WithTimeout(parent, time.Hour)
+		time.Sleep(2 * time.Second)
+		cancel() // without reading ctx in between
+		if ctx.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+			t.Errorf("Err = %v, Cause = %v; want the parent's DeadlineExceeded", ctx.Err(), context.Cause(ctx))
+		}
+	})
+}
