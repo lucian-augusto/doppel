@@ -185,6 +185,25 @@ func Generate(cfg Config) ([]File, error) {
 // Header before its package clause, whatever its name. It doesn't type-check
 // the packages, so it works when stale mocks no longer compile.
 func Generated(dir string, patterns []string) ([]string, error) {
+	dirs, err := loadDirs(dir, patterns)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for d := range dirs {
+		found, err := generatedIn(d)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, found...)
+	}
+	slices.Sort(files)
+	return files, nil
+}
+
+// loadDirs returns the directories of the packages that patterns match
+// (default "."), each with the package's Go files (not its tests).
+func loadDirs(dir string, patterns []string) (map[string][]string, error) {
 	if len(patterns) == 0 {
 		patterns = []string{"."}
 	}
@@ -193,7 +212,7 @@ func Generated(dir string, patterns []string) ([]string, error) {
 		return nil, fmt.Errorf("load packages: %w", err)
 	}
 	var loadErrs []string
-	dirs := map[string]bool{}
+	dirs := map[string][]string{}
 	for _, p := range pkgs {
 		if p.Dir == "" { // the pattern matched no directory
 			for _, e := range p.Errors {
@@ -201,32 +220,34 @@ func Generated(dir string, patterns []string) ([]string, error) {
 			}
 			continue
 		}
-		dirs[p.Dir] = true
+		dirs[p.Dir] = append(dirs[p.Dir], p.GoFiles...)
 	}
 	if len(loadErrs) > 0 {
 		return nil, fmt.Errorf("load packages:\n  %s", strings.Join(loadErrs, "\n  "))
 	}
+	return dirs, nil
+}
+
+// generatedIn returns the generated _test.go files in dir.
+func generatedIn(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
 	var files []string
-	for d := range dirs {
-		entries, err := os.ReadDir(d)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		src, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") {
-				continue
-			}
-			path := filepath.Join(d, e.Name())
-			src, err := os.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			if hasHeader(src) {
-				files = append(files, path)
-			}
+		if hasHeader(src) {
+			files = append(files, path)
 		}
 	}
-	slices.Sort(files)
 	return files, nil
 }
 

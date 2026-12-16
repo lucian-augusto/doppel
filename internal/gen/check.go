@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,16 +127,20 @@ type Result struct {
 	Path   string
 	Status Status
 	Mocks  []string // the mocks the file holds once regenerated
-	Err    error    // for Failed
+	// Interfaces are, for Missing, the marked interfaces that no generated
+	// file covers. Path is then the package's directory.
+	Interfaces []string
+	Err        error // for Failed
 }
 
 // Check compares the generated files in the directories of the packages that
 // patterns match with what their recorded commands generate now, without
 // writing anything. It also reports, as Missing, each package with interfaces
-// marked //doppel:mock that has no file generated from the markers. Results
-// are sorted by path.
+// marked //doppel:mock that no generated file covers. Results are sorted by
+// path. Problems with one file or package are reported in its Result; the
+// error is for patterns that can't be loaded.
 func Check(dir string, patterns []string) ([]Result, error) {
-	paths, err := Generated(dir, patterns)
+	dirs, err := loadDirs(dir, patterns)
 	if err != nil {
 		return nil, err
 	}
@@ -145,43 +151,55 @@ func Check(dir string, patterns []string) ([]Result, error) {
 	}
 	groups := map[string]*group{} // by recorded command
 	var order []string
-	// Directories with a file generated from the markers, or with a file whose
-	// command is unknown, which may be one: Missing isn't reported for them.
-	markerDirs := map[string]bool{}
-	for _, path := range paths {
-		src, err := os.ReadFile(path)
+	// What the recorded files of each directory cover: every marked interface
+	// (a file generated from the markers, or one whose command is unknown and
+	// may be), or the interfaces named with -i.
+	coversAll := map[string]bool{}
+	covered := map[string]map[string]bool{}
+	for d := range dirs {
+		covered[d] = map[string]bool{}
+		paths, err := generatedIn(d)
 		if err != nil {
-			return nil, err
-		}
-		cfg, ok, err := Recorded(src)
-		switch {
-		case err != nil:
-			markerDirs[filepath.Dir(path)] = true
-			results = append(results, Result{Path: path, Status: Failed, Err: err})
-			continue
-		case !ok:
-			markerDirs[filepath.Dir(path)] = true
-			results = append(results, Result{Path: path, Status: Unrecorded})
+			results = append(results, Result{Path: d, Status: Failed, Err: err})
+			coversAll[d] = true
 			continue
 		}
-		if len(cfg.Interfaces) == 0 {
-			markerDirs[filepath.Dir(path)] = true
+		for _, path := range paths {
+			cfg, ok, err := recordedIn(path)
+			switch {
+			case err != nil:
+				coversAll[d] = true
+				results = append(results, Result{Path: path, Status: Failed, Err: err})
+				continue
+			case !ok:
+				coversAll[d] = true
+				results = append(results, Result{Path: path, Status: Unrecorded})
+				continue
+			case len(cfg.Interfaces) == 0:
+				coversAll[d] = true
+			}
+			specs, err := parseInterfaces(cfg.Interfaces)
+			for _, sp := range specs {
+				if sp.Path == "" {
+					covered[d][sp.Name] = true
+				}
+			}
+			// Mocks of other packages' interfaces are written into exactly one
+			// package, so each such file is regenerated on its own.
+			key := Command(cfg)
+			if err != nil || slices.ContainsFunc(specs, func(sp ifaceSpec) bool { return sp.Path != "" }) {
+				key += "\x00" + d
+			}
+			g := groups[key]
+			if g == nil {
+				g = &group{cfg: cfg}
+				groups[key] = g
+				order = append(order, key)
+			}
+			g.paths = append(g.paths, path)
 		}
-		// Mocks of other packages' interfaces are written into exactly one
-		// package, so each such file is regenerated on its own.
-		key := Command(cfg)
-		if foreign(cfg) {
-			key += "\x00" + filepath.Dir(path)
-		}
-		g := groups[key]
-		if g == nil {
-			g = &group{cfg: cfg}
-			groups[key] = g
-			order = append(order, key)
-		}
-		g.paths = append(g.paths, path)
 	}
-
+	slices.Sort(order) // map iteration put them in random order
 	for _, key := range order {
 		g := groups[key]
 		cfg := g.cfg
@@ -218,14 +236,23 @@ func Check(dir string, patterns []string) ([]Result, error) {
 		}
 	}
 
-	// Packages with marked interfaces need a file generated from the markers.
-	files, err := Generate(Config{Dir: dir, Patterns: patterns})
-	if err != nil && !errors.Is(err, ErrNothingToMock) {
-		return nil, err
-	}
-	for _, f := range files {
-		if !markerDirs[filepath.Dir(f.Path)] {
-			results = append(results, Result{Path: f.Path, Status: Missing, Mocks: f.Mocks})
+	for d, goFiles := range dirs {
+		if coversAll[d] {
+			continue
+		}
+		marked, err := markedIn(goFiles)
+		if err != nil {
+			results = append(results, Result{Path: d, Status: Failed, Err: err})
+			continue
+		}
+		var uncovered []string
+		for _, name := range marked {
+			if !covered[d][name] {
+				uncovered = append(uncovered, name)
+			}
+		}
+		if len(uncovered) > 0 {
+			results = append(results, Result{Path: d, Status: Missing, Interfaces: uncovered})
 		}
 	}
 	slices.SortFunc(results, func(a, b Result) int { return strings.Compare(a.Path, b.Path) })
@@ -239,11 +266,25 @@ func SameContent(onDisk, generated []byte) bool {
 	return bytes.Equal(bytes.ReplaceAll(onDisk, []byte("\r\n"), []byte("\n")), generated)
 }
 
-// foreign reports whether cfg names an interface of another package.
-func foreign(cfg Config) bool {
-	specs, err := parseInterfaces(cfg.Interfaces)
+// recordedIn returns the configuration recorded in the file at path.
+func recordedIn(path string) (Config, bool, error) {
+	src, err := os.ReadFile(path)
 	if err != nil {
-		return true // regenerated on its own, where the error is reported
+		return Config{}, false, err
 	}
-	return slices.ContainsFunc(specs, func(sp ifaceSpec) bool { return sp.Path != "" })
+	return Recorded(src)
+}
+
+// markedIn returns the interfaces marked with the directive in files, read
+// without type-checking.
+func markedIn(files []string) ([]string, error) {
+	var names []string
+	for _, path := range files {
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, interfacesIn(f, nil, false)...)
+	}
+	return names, nil
 }
