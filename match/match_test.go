@@ -129,6 +129,19 @@ func TestCloseTo(t *testing.T) {
 	check(t, CloseTo[celsius](20, 0.5), "CloseTo(20, 0.5)", []celsius{19.5, 20.5}, []celsius{21})
 }
 
+// TestContainsOwnSliceType checks the pattern Contains documents for a slice
+// type of your own.
+func TestContainsOwnSliceType(t *testing.T) {
+	type item struct {
+		ID   string
+		Tags []string // not comparable with ==: That keeps Contains's deep comparison
+	}
+	type items []item
+	want := item{ID: "o-1", Tags: []string{"x"}}
+	m := That("holds o-1", func(v items) bool { return Contains(want).Matches(v) })
+	check(t, m, `That("holds o-1")`, []items{{{ID: "o-1", Tags: []string{"x"}}}}, []items{nil, {{ID: "o-1"}}})
+}
+
 func TestCollectionMatchers(t *testing.T) {
 	check(t, HasLength[[]string](2), "HasLength(2)", [][]string{{"a", "b"}}, [][]string{nil, {"a"}})
 	check(t, HasLength[map[string]int](1), "HasLength(1)", []map[string]int{{"a": 1}}, []map[string]int{{}})

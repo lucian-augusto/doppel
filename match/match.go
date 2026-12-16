@@ -219,6 +219,14 @@ func HasLength[T any](n int) Matcher[T] {
 
 // Contains matches slices holding an element equal to elem, compared like
 // Eq.
+//
+// Its type is Matcher[[]E], so it doesn't fit a slice type of your own, such
+// as a mocked method's parameter of type Items, declared as type Items []Item:
+// Go can't infer Items from elem. Wrap it in That, which keeps its comparison:
+//
+//	repo.When().SaveAllMatching(match.That("holds the book", func(items Items) bool {
+//		return match.Contains(book).Matches(items)
+//	}))
 func Contains[E any](elem E) Matcher[[]E] {
 	return described(func(s []E) bool {
 		return slices.ContainsFunc(s, func(e E) bool { return value.Equal(e, elem) })
