@@ -2,22 +2,20 @@ package main
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lucian-augusto/doppel/internal/gen"
 )
 
-// module creates a temporary module holding one package with a marked
-// interface and an unmarked one, and makes it the working directory.
-func module(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	files := map[string]string{
-		"go.mod": "module example.com/tmp\n\ngo 1.26\n",
-		"svc.go": `package svc
+// moduleFiles are the files module writes.
+var moduleFiles = map[string]string{
+	"go.mod": "module example.com/tmp\n\ngo 1.26\n",
+	"svc.go": `package svc
 
 //doppel:mock
 type Greeter interface {
@@ -28,8 +26,14 @@ type Store interface {
 	Get(key string) string
 }
 `,
-	}
-	for name, content := range files {
+}
+
+// module creates a temporary module holding one package with a marked
+// interface and an unmarked one, and makes it the working directory.
+func module(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range moduleFiles {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +79,9 @@ func TestGenWithInterfaceNamesAndOutputFile(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"generate"}, {"gen", "-unknown"}, {"clean", "-unknown"}} {
+	for _, args := range [][]string{
+		nil, {"generate"}, {"gen", "-unknown"}, {"clean", "-unknown"}, {"check", "-unknown"},
+	} {
 		code, out, errOut := runCLI(args...)
 		if code != 2 || out != "" || errOut == "" {
 			t.Errorf("run(%q): code %d, stdout %q, stderr %q; want code 2 and a message", args, code, out, errOut)
@@ -121,37 +127,116 @@ func TestEveryProblemIsReportedOnItsOwnLine(t *testing.T) {
 	}
 }
 
-func TestGenCheck(t *testing.T) {
+func TestCheck(t *testing.T) {
 	dir := module(t)
 	path := filepath.Join(dir, "doppel_mocks_test.go")
-
-	code, out, errOut := runCLI("gen", "-check")
-	if code != 1 || out != "doppel: doppel_mocks_test.go is missing (MockGreeter)\n" ||
-		errOut != "doppel: 1 of 1 files need regenerating: run go generate ./... or doppel gen\n" {
-		t.Errorf("missing: code %d, stdout %q, stderr %q", code, out, errOut)
+	check := func(wantCode int, wantOut string) {
+		t.Helper()
+		code, out, errOut := runCLI("check")
+		if code != wantCode || out != wantOut {
+			t.Errorf("check: code %d, stdout %q, stderr %q; want code %d, stdout %q", code, out, errOut, wantCode,
+				wantOut)
+		}
 	}
+
+	check(1, "doppel: doppel_mocks_test.go is missing (MockGreeter)\n")
 	if _, err := os.Stat(path); err == nil {
-		t.Fatal("-check wrote the file")
+		t.Fatal("check wrote the missing file")
 	}
 
 	if code, _, errOut := runCLI("gen"); code != 0 {
 		t.Fatalf("gen: code %d, stderr %q", code, errOut)
 	}
-	code, out, errOut = runCLI("gen", "-check")
-	if code != 0 || out != "doppel: doppel_mocks_test.go is up to date (MockGreeter)\n" || errOut != "" {
-		t.Errorf("up to date: code %d, stdout %q, stderr %q", code, out, errOut)
-	}
+	check(0, "doppel: doppel_mocks_test.go is up to date (MockGreeter)\n")
 
-	stale := []byte(gen.Header + "\n\npackage svc\n")
-	if err := os.WriteFile(path, stale, 0o644); err != nil {
+	src, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	code, out, _ = runCLI("gen", "-check")
-	if code != 1 || out != "doppel: doppel_mocks_test.go is out of date (MockGreeter)\n" {
-		t.Errorf("out of date: code %d, stdout %q", code, out)
+	edited := append(slices.Clip(src), "\nvar _ = 1\n"...)
+	if err := os.WriteFile(path, edited, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(path); !bytes.Equal(got, stale) {
-		t.Error("-check rewrote the file")
+	check(1, "doppel: doppel_mocks_test.go is out of date (MockGreeter)\n")
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, edited) {
+		t.Error("check rewrote the file")
+	}
+
+	old := []byte(gen.Header + "\n\npackage svc\n") // as doppel v0.5.0 wrote it
+	if err := os.WriteFile(path, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check(1, "doppel: doppel_mocks_test.go was written by an older doppel: regenerate it\n")
+
+	if err := os.WriteFile(path, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unmarked := strings.Replace(moduleFiles["svc.go"], "//doppel:mock\n", "", 1)
+	if err := os.WriteFile(filepath.Join(dir, "svc.go"), []byte(unmarked), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check(1, "doppel: doppel_mocks_test.go generates nothing anymore: delete it, or the go:generate line that "+
+		"writes it\n")
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, src) {
+		t.Error("check changed the file")
+	}
+}
+
+// TestCheckTwoGenerateLines is a module whose root runs doppel gen ./... on
+// the markers, and whose package p, without markers, runs doppel gen -i Repo.
+func TestCheckTwoGenerateLines(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"go.mod":  "module example.com/tmp\n\ngo 1.26\n",
+		"root.go": "package root\n\n//doppel:mock\ntype A interface{ Do() }\n",
+		"p/p.go":  "package p\n\ntype Repo interface{ Get() int }\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	for _, args := range [][]string{{"gen", "./..."}, {"gen", "-i", "Repo", "./p"}} {
+		if code, _, errOut := runCLI(args...); code != 0 {
+			t.Fatalf("%q: code %d, stderr %q", args, code, errOut)
+		}
+	}
+	read := func() map[string]string {
+		got := map[string]string{}
+		for _, name := range []string{"doppel_mocks_test.go", "p/doppel_mocks_test.go"} {
+			src, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err) // removed
+			}
+			got[name] = string(src)
+		}
+		return got
+	}
+	before := read()
+
+	// Each line, run again from the root, leaves the other line's file alone.
+	for _, args := range [][]string{{"gen", "./..."}, {"gen", "-i", "Repo", "./..."}} {
+		if code, _, errOut := runCLI(args...); code != 0 {
+			t.Fatalf("%q: code %d, stderr %q", args, code, errOut)
+		}
+	}
+	if !maps.Equal(read(), before) {
+		t.Error("gen changed the other go:generate line's file")
+	}
+
+	want := "doppel: doppel_mocks_test.go is up to date (MockA)\n" +
+		"doppel: p/doppel_mocks_test.go is up to date (MockRepo)\n"
+	if code, out, errOut := runCLI("check", "./..."); code != 0 || filepath.ToSlash(out) != want {
+		t.Errorf("check from the root: code %d, stdout %q, stderr %q, want %q", code, out, errOut, want)
+	}
+	t.Chdir(filepath.Join(dir, "p"))
+	want = "doppel: doppel_mocks_test.go is up to date (MockRepo)\n"
+	if code, out, errOut := runCLI("check"); code != 0 || out != want {
+		t.Errorf("check from p: code %d, stdout %q, stderr %q, want %q", code, out, errOut, want)
 	}
 }
 
