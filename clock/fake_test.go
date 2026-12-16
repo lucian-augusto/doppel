@@ -388,3 +388,17 @@ func TestFakeWithTimeoutConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestFakeWithTimeoutParentAlreadyCanceled(t *testing.T) {
+	f := NewFake(t, start)
+	parent, cancelParent := context.WithCancel(t.Context())
+	cancelParent()
+	ctx, cancel := f.WithTimeout(parent, time.Minute)
+	defer cancel()
+	if f.Pending() != 0 {
+		t.Errorf("Pending = %d: a deadline is left waiting", f.Pending())
+	}
+	if ctx.Err() != context.Canceled {
+		t.Errorf("Err = %v", ctx.Err())
+	}
+}

@@ -178,13 +178,19 @@ func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context
 	inner, cancel := context.WithCancelCause(parent)
 	c := &fakeContext{Context: inner, cancel: cancel, deadline: deadline, done: make(chan struct{})}
 	c.timer = &fakeTimer{f: f, expire: func() { c.finish(context.DeadlineExceeded) }}
+	if err := inner.Err(); err != nil { // parent done already: no deadline to wait for
+		c.finish(err)
+		return c, func() {}
+	}
+	// Scheduled before the hook below, so the hook's Stop can't come first and
+	// leave the timer pending.
+	f.mu.Lock()
+	f.scheduleLocked(c.timer, deadline.Sub(f.now))
+	f.mu.Unlock()
 	context.AfterFunc(inner, func() { // parent done, or c finished
 		c.finish(inner.Err())
 		c.timer.Stop()
 	})
-	f.mu.Lock()
-	f.scheduleLocked(c.timer, deadline.Sub(f.now))
-	f.mu.Unlock()
 	return c, func() {
 		c.timer.Stop()
 		c.finish(context.Canceled)
