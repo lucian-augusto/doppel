@@ -262,7 +262,7 @@ func TestFakeWithTimeoutExpiresOnAdvance(t *testing.T) {
 	f := NewFake(t, start)
 	ctx, cancel := f.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	if d, ok := ctx.Deadline(); !ok || !d.Equal(start.Add(time.Minute)) {
+	if d, ok := f.Deadline(ctx); !ok || !d.Equal(start.Add(time.Minute)) {
 		t.Errorf("Deadline = %s, %v", d, ok)
 	}
 	if f.Pending() != 1 {
@@ -352,7 +352,7 @@ func TestFakeWithTimeoutParentDeadlineFirst(t *testing.T) {
 	defer cancel()
 	ctx, cancel := f.WithTimeout(parent, time.Hour)
 	defer cancel()
-	if d, _ := ctx.Deadline(); !d.Equal(start.Add(time.Second)) {
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Second)) {
 		t.Errorf("Deadline = %s, want the parent's", d)
 	}
 	f.Advance(time.Second)
@@ -506,7 +506,7 @@ func TestFakeWithTimeoutRealParentDeadline(t *testing.T) {
 	defer cancelParent()
 	ctx, cancel := f.WithTimeout(parent, time.Hour)
 	defer cancel()
-	if d, _ := ctx.Deadline(); !d.Equal(f.Now().Add(time.Hour)) {
+	if d, _ := f.Deadline(ctx); !d.Equal(f.Now().Add(time.Hour)) {
 		t.Errorf("Deadline = %s, want the fake one", d)
 	}
 	f.Advance(time.Hour)
@@ -520,7 +520,7 @@ func TestFakeWithTimeoutRealParentDeadline(t *testing.T) {
 	defer cancelOther()
 	ctx, cancel = f.WithTimeout(otherCtx, time.Hour)
 	defer cancel()
-	if d, _ := ctx.Deadline(); !d.Equal(f.Now().Add(time.Hour)) {
+	if d, _ := f.Deadline(ctx); !d.Equal(f.Now().Add(time.Hour)) {
 		t.Errorf("with another Fake's parent: Deadline = %s, want this one's", d)
 	}
 }
@@ -533,7 +533,7 @@ func TestFakeWithTimeoutDerivedParentDeadlineFirst(t *testing.T) {
 	defer cancelParent()
 	ctx, cancel := f.WithTimeout(parent, time.Hour)
 	defer cancel()
-	if d, _ := ctx.Deadline(); !d.Equal(start.Add(time.Second)) {
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Second)) {
 		t.Errorf("Deadline = %s, want the parent's", d)
 	}
 	if f.Pending() != 1 {
@@ -567,4 +567,71 @@ func TestFakeWithTimeoutParentEndsFirst(t *testing.T) {
 			t.Errorf("Err = %v, Cause = %v; want the parent's DeadlineExceeded", ctx.Err(), context.Cause(ctx))
 		}
 	})
+}
+
+// near reports whether d is within a second of want: Deadline is computed from
+// time.Now, which moves while the test runs.
+func near(d, want time.Time) bool { return d.Sub(want).Abs() < time.Second }
+
+// TestFakeContextDeadlineInRealTime checks that ctx.Deadline() answers in real
+// time, with a Fake that starts long before the real now.
+func TestFakeContextDeadlineInRealTime(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithTimeout(t.Context(), time.Hour)
+	defer cancel()
+	if d, ok := ctx.Deadline(); !ok || !near(d, time.Now().Add(time.Hour)) {
+		t.Errorf("Deadline = %s, %v; want an hour from the real now", d, ok)
+	}
+	f.Advance(45 * time.Minute)
+	if d, _ := ctx.Deadline(); !near(d, time.Now().Add(15*time.Minute)) {
+		t.Errorf("after 45m: Deadline = %s; want 15m from the real now", d)
+	}
+	// Code under test using context.WithTimeout gets its own, real, deadline.
+	sub, cancelSub := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelSub()
+	if d, _ := sub.Deadline(); !near(d, time.Now().Add(5*time.Second)) {
+		t.Errorf("context.WithTimeout(ctx, 5s): Deadline = %s; want 5s from the real now", d)
+	}
+	f.Advance(15 * time.Minute)
+	if d, ok := ctx.Deadline(); !ok || d.After(time.Now()) {
+		t.Errorf("once expired: Deadline = %s, %v; want one in the past", d, ok)
+	}
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Hour)) {
+		t.Errorf("f.Deadline = %s, want the fake one", d)
+	}
+	if _, ok := f.Deadline(t.Context()); ok {
+		t.Error("f.Deadline of a context without a fake deadline: ok")
+	}
+}
+
+func TestFakeContextDeadlineRealParentFirst(t *testing.T) {
+	f := NewFake(t, start)
+	parent, cancelParent := context.WithTimeout(t.Context(), time.Minute)
+	defer cancelParent()
+	ctx, cancel := f.WithTimeout(parent, time.Hour)
+	defer cancel()
+	if d, _ := ctx.Deadline(); !near(d, time.Now().Add(time.Minute)) {
+		t.Errorf("Deadline = %s; want the parent's, a minute from the real now", d)
+	}
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Hour)) {
+		t.Errorf("f.Deadline = %s, want the fake one", d)
+	}
+}
+
+// TestFakeContextEarlierFakeDeadlineThroughRealOne has a fake deadline, then
+// a real one, then a later fake one: the first fake one still comes first.
+func TestFakeContextEarlierFakeDeadlineThroughRealOne(t *testing.T) {
+	f := NewFake(t, start)
+	first, cancel := f.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	mid, cancelMid := context.WithTimeout(first, time.Hour)
+	defer cancelMid()
+	ctx, cancel := f.WithTimeout(mid, time.Minute)
+	defer cancel()
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Second)) {
+		t.Errorf("f.Deadline = %s, want the first fake deadline", d)
+	}
+	if f.Pending() != 1 {
+		t.Errorf("Pending = %d, want 1", f.Pending())
+	}
 }

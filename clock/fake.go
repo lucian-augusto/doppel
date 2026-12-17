@@ -163,14 +163,22 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 
 // WithDeadline is context.WithDeadline on the fake clock: the context expires
 // when Advance or Set reaches deadline, and is done when they return, with
-// Err and context.Cause reporting context.DeadlineExceeded. Its Deadline
-// method returns deadline.
+// Err and context.Cause reporting context.DeadlineExceeded.
 //
-// As with context.WithDeadline, if parent's deadline is earlier, the context
-// is a plain context.WithCancel(parent); this only applies to a deadline on
-// the same Fake. A deadline in real time, from context.WithTimeout, can't be
-// compared with the fake one: the context keeps its own, and still ends when
-// parent does.
+// Its Deadline method answers in real time, as the code reading it expects:
+// net and net/http set socket deadlines from it, and context.WithTimeout
+// compares it with time.Now. It returns the real time now plus the fake time
+// left until deadline, in the past once that is used up. So real I/O under the
+// context gets as much real time as fake time is left, and a fake timeout
+// of 5s around a real dial that hangs also ends after 5s of real time, if
+// Advance doesn't end it first. To check the deadline on the fake clock, use
+// f.Deadline(ctx).
+//
+// As with context.WithDeadline, if parent has an earlier deadline on this
+// Fake, the context is a plain context.WithCancel(parent). A deadline in real
+// time, from context.WithTimeout, isn't compared with the fake one: the
+// context keeps its own, ends when parent does, and its Deadline reports the
+// earlier of the two.
 //
 // The context itself follows its deadline, its cancel func and parent
 // synchronously, as the context package's do: once Advance, Set, the cancel
@@ -185,11 +193,8 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // behaviour, use clock.Test, where context.WithTimeout itself runs on fake
 // time.
 func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
-	if d, ok := parent.Deadline(); ok && !d.After(deadline) {
-		if pc, _ := parent.Value(fakeContextKey{}).(*fakeContext); pc != nil && pc.timer.f == f &&
-			pc.deadline.Equal(d) {
-			return context.WithCancel(parent) // the parent's fake deadline comes first
-		}
+	if d, ok := f.Deadline(parent); ok && !d.After(deadline) {
+		return context.WithCancel(parent) // a fake deadline of parent's comes first
 	}
 	inner, cancel := context.WithCancelCause(parent)
 	c := &fakeContext{Context: inner, cancel: cancel, deadline: deadline, done: make(chan struct{})}
@@ -211,6 +216,18 @@ func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context
 		c.timer.Stop()
 		c.finish(context.Canceled)
 	}
+}
+
+// Deadline returns the deadline, on this fake clock, of ctx: that of the
+// closest context in ctx's chain made by this Fake's WithTimeout or
+// WithDeadline. ok is false if there is none. Use it to check the deadline the
+// code under test set, which ctx.Deadline() gives in real time (see
+// WithDeadline).
+func (f *Fake) Deadline(ctx context.Context) (deadline time.Time, ok bool) {
+	if c, _ := ctx.Value(fakeContextKey{f}).(*fakeContext); c != nil {
+		return c.deadline, true
+	}
+	return time.Time{}, false
 }
 
 // Pending returns how many timers, tickers, sleeps and context deadlines
@@ -349,18 +366,28 @@ type fakeContext struct {
 	funcs map[*func()]struct{} // registered with AfterFunc, run by finish
 }
 
-// fakeContextKey is the Value key under which a fakeContext gives itself,
-// for contexts derived from it too.
-type fakeContextKey struct{}
+// fakeContextKey is the Value key under which a fakeContext of f gives
+// itself, for contexts derived from it too.
+type fakeContextKey struct{ f *Fake }
 
 func (c *fakeContext) Value(key any) any {
-	if key == (fakeContextKey{}) {
+	if key == (fakeContextKey{c.timer.f}) {
 		return c
 	}
 	return c.Context.Value(key)
 }
 
-func (c *fakeContext) Deadline() (time.Time, bool) { return c.deadline, true }
+// Deadline returns the deadline in real time, as the net and net/http
+// packages and context.WithTimeout read it: the real time now plus the fake
+// time left, in the past once that is used up. If parent's deadline is
+// earlier, it returns that one.
+func (c *fakeContext) Deadline() (time.Time, bool) {
+	d := time.Now().Add(c.deadline.Sub(c.timer.f.Now()))
+	if pd, ok := c.Context.Deadline(); ok && pd.Before(d) {
+		return pd, true
+	}
+	return d, true
+}
 
 func (c *fakeContext) Done() <-chan struct{} {
 	c.followParent()
