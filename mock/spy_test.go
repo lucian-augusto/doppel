@@ -31,7 +31,7 @@ func TestSpyForwardsCallsWithoutStubs(t *testing.T) {
 	if got, _ := g.Greet("bob", 1); got != "hi bob" {
 		t.Errorf("Greet = %q, want the real answer", got)
 	}
-	g.verify(match.Eq("bob"), match.Eq(1)).Once() // forwarded calls are recorded
+	g.verify(match.Equal("bob"), match.Equal(1)).Once() // forwarded calls are recorded
 	ft.finish()
 
 	if errs := ft.errors(); len(errs) != 0 {
@@ -46,7 +46,7 @@ func TestSpyStubOverridesMatchingCalls(t *testing.T) {
 	ft := &fakeT{}
 	impl := &countingGreeter{}
 	g := newSpyGreeter(ft, impl)
-	g.on(match.Eq("ann"), match.Any[int]()).Return(ret("stubbed", nil))
+	g.on(match.Equal("ann"), match.Any[int]()).Return(ret("stubbed", nil))
 
 	stubbed, _ := g.Greet("ann", 1)
 	forwarded, _ := g.Greet("bob", 1)
@@ -66,7 +66,7 @@ func TestSpyUsedUpStubFallsBackToTheRealImplementation(t *testing.T) {
 	ft := &fakeT{}
 	g := newSpyGreeter(ft, &countingGreeter{})
 	errTimeout := errors.New("timeout")
-	g.on(match.Eq("bob"), match.Any[int]()).Return(ret("", errTimeout)).Once()
+	g.on(match.Equal("bob"), match.Any[int]()).Return(ret("", errTimeout)).Once()
 
 	_, first := g.Greet("bob", 1)
 	second, err := g.Greet("bob", 1)
@@ -78,13 +78,13 @@ func TestSpyUsedUpStubFallsBackToTheRealImplementation(t *testing.T) {
 	if errs := ft.errors(); len(errs) != 0 {
 		t.Errorf("a used-up stub is not \"too many calls\" on a spy: %v", errs)
 	}
-	g.verify(match.Eq("bob"), match.Any[int]()).Times(2)
+	g.verify(match.Equal("bob"), match.Any[int]()).Times(2)
 }
 
 func TestSpyStubsMustStillBeUsed(t *testing.T) {
 	ft := &fakeT{}
 	g := newSpyGreeter(ft, &countingGreeter{})
-	g.on(match.Eq("ann"), match.Any[int]()).Return(ret("stubbed", nil))
+	g.on(match.Equal("ann"), match.Any[int]()).Return(ret("stubbed", nil))
 	_, _ = g.Greet("bob", 1)
 	ft.finish()
 	wantError(t, ft, "missing calls to MockGreeter.Greet(\"ann\"")
@@ -93,7 +93,7 @@ func TestSpyStubsMustStillBeUsed(t *testing.T) {
 func TestLenientSpyStubsAreOptional(t *testing.T) {
 	ft := &fakeT{}
 	g := newSpyGreeter(ft, &countingGreeter{}, Lenient())
-	g.on(match.Eq("ann"), match.Any[int]()).Return(ret("stubbed", nil))
+	g.on(match.Equal("ann"), match.Any[int]()).Return(ret("stubbed", nil))
 	_, _ = g.Greet("bob", 1)
 	ft.finish()
 	if errs := ft.errors(); len(errs) != 0 {
@@ -106,7 +106,7 @@ func TestSpyCaptorsSeeOnlyStubbedCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newSpyGreeter(ft, &countingGreeter{})
 	names := Captor[string]()
-	g.on(names, match.Eq(2)).Return(ret("stubbed", nil))
+	g.on(names, match.Equal(2)).Return(ret("stubbed", nil))
 
 	_, _ = g.Greet("ann", 2)
 	_, _ = g.Greet("bob", 1) // forwarded

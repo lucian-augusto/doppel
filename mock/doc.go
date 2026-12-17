@@ -78,7 +78,7 @@
 //   - After the call returns, everything reads the copy: Calls, captors,
 //     Verify, InOrder and the failure reports at the end of the test.
 //
-// Copies compare equal to the original with Eq and the exact forms, which
+// Copies compare equal to the original with Equal and the exact forms, which
 // compare contents (reflect.DeepEqual). They are new slices and maps, so a
 // test comparing addresses, such as &got[0] == &buf[0], sees a difference.
 //
@@ -108,7 +108,7 @@
 // with doppel's copy in the stack trace. Fix it in the code under test,
 // for example by passing a copy or holding a lock until the call returns.
 // RecordAsPassed skips the copy, so the crash may go away, but the race
-// remains: matching with Eq, or formatting a failure, still reads the map.
+// remains: matching with Equal, or formatting a failure, still reads the map.
 //
 // # Spies
 //

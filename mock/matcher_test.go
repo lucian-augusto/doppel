@@ -8,7 +8,7 @@ import (
 
 // Matcher is match.Matcher: generated mocks take the matchers of package
 // match as they are.
-var _ Matcher[string] = match.Eq("a")
+var _ Matcher[string] = match.Equal("a")
 
 // The new matchers work in stubs and show in failure messages like the
 // built-in ones.
