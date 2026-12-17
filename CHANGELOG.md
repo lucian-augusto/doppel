@@ -39,6 +39,9 @@ versions may contain breaking changes; they will be listed here.
 
 ### Fixed
 
+- **`doppel gen` matches a cgo file's copy to its source by directory too** (#37): the copy's
+  `//line` path must end with the package's directory in its module and the file's name,
+  not just the name, so a file of the same name elsewhere can't stand in for it.
 - A mock constructor given `mock.Use`, which only applies to `Inject`, `Setup` and
   `Construct`, now fails the test instead of ignoring it, and a zero `mock.Option{}` does
   nothing instead of panicking. The docs now say that `Lenient` and `RecordAsPassed`,

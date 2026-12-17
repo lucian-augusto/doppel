@@ -538,22 +538,43 @@ func TestCgoFilesLimitBuilds(t *testing.T) {
 }
 
 // sourceFile finds the file a cgo-rewritten copy came from through its
-// //line comment, also when -trimpath shortened the path there.
+// //line comment, also when -trimpath shortened the path there or the copy
+// came from another checkout, but not from another directory (#37).
 func TestSourceFileOfCgoCopy(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "iface.go")
+	other := filepath.ToSlash(filepath.Join(dir, "elsewhere")) // another checkout
+	mod := &packages.Module{Path: "example.com/mod"}
 	tests := []struct {
-		line, want string
+		name    string
+		pkgPath string
+		module  *packages.Module
+		line    string
+		want    string
 	}{
-		{filepath.ToSlash(src), src},                                 // as built without -trimpath
-		{"example.com/mod/pkg/iface.go", src},                        // trimmed in the main module
-		{"example.com/mod@v1.2.3/pkg/iface.go", src},                 // trimmed in a dependency
-		{"example.com/mod/pkg/other.go", ""},                         // not one of the package's files
-		{filepath.ToSlash(filepath.Join(dir, "x", "iface.go")), src}, // from another checkout sharing the cache (#35)
+		{"without -trimpath", "example.com/mod/pkg", mod, filepath.ToSlash(src), src},
+		{"trimmed, main module", "example.com/mod/pkg", mod, "example.com/mod/pkg/iface.go", src},
+		{"trimmed, dependency", "example.com/mod/pkg", mod, "example.com/mod@v1.2.3/pkg/iface.go", src},
+		{"module cache", "example.com/mod/pkg", mod, "/go/pkg/mod/example.com/mod@v1.2.3/pkg/iface.go", src},
+		{"another checkout (#35)", "example.com/mod/pkg", mod, other + "/pkg/iface.go", src},
+		{"nested, another checkout", "example.com/mod/a/b", mod, other + "/a/b/iface.go", src},
+		// The name alone decides for a module's root package: this is also
+		// what an unrelated iface.go would give (a known limit, see sourceFile).
+		{"root package, another checkout", "example.com/mod", mod, other + "/iface.go", src},
+		{"root package, trimmed", "example.com/mod", mod, "example.com/mod/iface.go", src},
 		{
-			filepath.ToSlash(filepath.Join(dir, "x", "other.go")),
-			"",
-		}, // from another checkout, not a file of the package
+			"major version",
+			"example.com/mod/v2/pkg",
+			&packages.Module{Path: "example.com/mod/v2"},
+			other + "/pkg/iface.go",
+			src,
+		},
+		{"no module (GOPATH)", "example.com/pkg", nil, "/gopath/src/example.com/pkg/iface.go", src},
+		{"not one of the package's files", "example.com/mod/pkg", mod, "example.com/mod/pkg/other.go", ""},
+		{"another directory (#37)", "example.com/mod/pkg", mod, other + "/unrelated/iface.go", ""},
+		{"another directory, same last element", "example.com/mod/pkg", mod, other + "/x/notpkg/iface.go", ""},
+		{"a parent's file of the same name", "example.com/mod/a/b", mod, other + "/a/iface.go", ""},
+		{"no module, another directory", "example.com/pkg", nil, "/gopath/src/example.com/other/iface.go", ""},
 	}
 	for _, tt := range tests {
 		fset := token.NewFileSet()
@@ -562,9 +583,10 @@ func TestSourceFileOfCgoCopy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p := &packages.Package{Fset: fset, GoFiles: []string{src, filepath.Join(dir, "plain.go")}}
+		p := &packages.Package{PkgPath: tt.pkgPath, Module: tt.module, Fset: fset,
+			GoFiles: []string{src, filepath.Join(dir, "plain.go")}}
 		if got := sourceFile(p, f.Package); got != tt.want {
-			t.Errorf("//line %s: sourceFile = %q, want %q", tt.line, got, tt.want)
+			t.Errorf("%s: //line %s: sourceFile = %q, want %q", tt.name, tt.line, got, tt.want)
 		}
 	}
 }
