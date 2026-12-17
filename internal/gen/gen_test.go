@@ -558,6 +558,8 @@ func TestSourceFileOfCgoCopy(t *testing.T) {
 		{"module cache", "example.com/mod/pkg", mod, "/go/pkg/mod/example.com/mod@v1.2.3/pkg/iface.go", src},
 		{"another checkout (#35)", "example.com/mod/pkg", mod, other + "/pkg/iface.go", src},
 		{"nested, another checkout", "example.com/mod/a/b", mod, other + "/a/b/iface.go", src},
+		// The name alone decides for a module's root package: this is also
+		// what an unrelated iface.go would give (a known limit, see sourceFile).
 		{"root package, another checkout", "example.com/mod", mod, other + "/iface.go", src},
 		{"root package, trimmed", "example.com/mod", mod, "example.com/mod/iface.go", src},
 		{

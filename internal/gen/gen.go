@@ -552,7 +552,11 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // package's directory, if the path ends with the package's directory in its
 // module and that name (pkg/file.go, or file.go for the module's root
 // package): a //line path naming a file of the same name in another
-// directory gives "".
+// directory gives "". A module's root package has no directory to compare,
+// so there the name alone decides: another checkout's root can be in a
+// folder of any name. A wrong match would take a hand-written //line in a
+// cgo file pointing at a file of the same name elsewhere, and at worst
+// checks that file's build constraints instead.
 func sourceFile(p *packages.Package, pos token.Pos) string {
 	name := p.Fset.PositionFor(pos, false).Filename
 	for _, f := range p.GoFiles {
