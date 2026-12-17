@@ -38,6 +38,15 @@ versions may contain breaking changes; they will be listed here.
   `Matcher[string]` and don't change; only code using these functions as values, such
   as `f := match.HasPrefix`, needs a type argument.
 
+- **`assert.Len` is now `assert.HasLength`**: the descriptive name, as `match.HasLength`
+  already is. Failure messages say `assert.HasLength`.
+
+### Deprecated
+
+- **`assert.Len`** calls `assert.HasLength`, and will be removed in the next release.
+  Rename it by hand, replacing `assert.Len(` with `assert.HasLength(`: `go fix ./...`
+  doesn't rewrite calls whose type arguments are inferred.
+
 ### Fixed
 
 - **`doppel gen` matches a cgo file's copy to its source by directory too** (#37): the copy's
