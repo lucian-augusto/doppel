@@ -132,7 +132,8 @@ func (f *Fake) Set(at time.Time) {
 // BlockUntil waits until at least n timers, tickers or sleeps are pending.
 // Call it before Advance when the code under test starts waiting in
 // another goroutine, so the Advance doesn't happen too early. It fails the
-// test after 10 seconds of real time.
+// test after 10 seconds of real time. Context deadlines from WithTimeout and
+// WithDeadline don't count: they don't make a goroutine wait.
 func (f *Fake) BlockUntil(n int) {
 	f.t.Helper()
 	timedOut := false
@@ -145,10 +146,10 @@ func (f *Fake) BlockUntil(n int) {
 	defer timer.Stop()
 
 	f.mu.Lock()
-	for len(f.pending) < n && !timedOut {
+	for f.waitingLocked() < n && !timedOut {
 		f.changed.Wait()
 	}
-	got := len(f.pending)
+	got := f.waitingLocked()
 	f.mu.Unlock()
 	if got < n {
 		f.t.Fatalf("clock.Fake.BlockUntil(%d): only %d pending after %s", n, got, f.blockTimeout)
@@ -230,12 +231,30 @@ func (f *Fake) Deadline(ctx context.Context) (deadline time.Time, ok bool) {
 	return time.Time{}, false
 }
 
-// Pending returns how many timers, tickers, sleeps and context deadlines
-// are waiting.
+// Pending returns how many timers, tickers and sleeps are waiting, as
+// BlockUntil counts them: context deadlines don't count.
 func (f *Fake) Pending() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.pending)
+	return f.waitingLocked()
+}
+
+// waitingLocked counts the pending timers other than context deadlines.
+func (f *Fake) waitingLocked() int {
+	n := 0
+	for _, ft := range f.pending {
+		if ft.expire == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// deadlines counts the pending context deadlines, for tests.
+func (f *Fake) deadlines() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.pending) - f.waitingLocked()
 }
 
 func (f *Fake) scheduleLocked(ft *fakeTimer, d time.Duration) {

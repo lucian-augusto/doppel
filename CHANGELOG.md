@@ -17,6 +17,8 @@ versions may contain breaking changes; they will be listed here.
   `context.WithDeadline` on a `clock.Clock`, so code using a `Fake` can have its context
   deadlines expire on `Advance` and `Set`. A `Fake` context reports its `Deadline()` in
   real time, as `net` and `net/http` read it; `Fake.Deadline(ctx)` gives the fake one.
+  `Fake.Pending` and `BlockUntil` don't count context deadlines, which don't make a
+  goroutine wait.
   **Breaking** for your own implementations of `Clock`: add the two methods, or embed a
   `Clock`, which the docs now recommend since `Clock` may gain methods again.
 - **`doppel clean [-n] [packages]`** removes the files doppel generated, found by their

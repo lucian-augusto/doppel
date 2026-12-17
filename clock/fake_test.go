@@ -268,8 +268,8 @@ func TestFakeWithTimeoutExpiresOnAdvance(t *testing.T) {
 	if d, ok := f.Deadline(ctx); !ok || !d.Equal(start.Add(time.Minute)) {
 		t.Errorf("Deadline = %s, %v", d, ok)
 	}
-	if f.Pending() != 1 {
-		t.Errorf("Pending = %d, want 1", f.Pending())
+	if f.deadlines() != 1 {
+		t.Errorf("deadlines = %d, want 1", f.deadlines())
 	}
 
 	f.Advance(time.Minute - time.Nanosecond)
@@ -285,8 +285,8 @@ func TestFakeWithTimeoutExpiresOnAdvance(t *testing.T) {
 	if ctx.Err() != context.DeadlineExceeded || !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		t.Errorf("Err = %v, Cause = %v; want context.DeadlineExceeded", ctx.Err(), context.Cause(ctx))
 	}
-	if f.Pending() != 0 {
-		t.Errorf("Pending = %d after expiry", f.Pending())
+	if f.deadlines() != 0 {
+		t.Errorf("deadlines = %d after expiry", f.deadlines())
 	}
 }
 
@@ -301,8 +301,8 @@ func TestFakeWithDeadline(t *testing.T) {
 
 	past, cancel := f.WithDeadline(t.Context(), start) // already reached
 	defer cancel()
-	if past.Err() != context.DeadlineExceeded || f.Pending() != 0 {
-		t.Errorf("past deadline: Err = %v, Pending = %d", past.Err(), f.Pending())
+	if past.Err() != context.DeadlineExceeded || f.deadlines() != 0 {
+		t.Errorf("past deadline: Err = %v, deadlines = %d", past.Err(), f.deadlines())
 	}
 }
 
@@ -313,8 +313,8 @@ func TestFakeWithTimeoutCancel(t *testing.T) {
 	if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), context.Canceled) {
 		t.Errorf("Err = %v, Cause = %v; want context.Canceled", ctx.Err(), context.Cause(ctx))
 	}
-	if f.Pending() != 0 {
-		t.Errorf("Pending = %d after cancel", f.Pending())
+	if f.deadlines() != 0 {
+		t.Errorf("deadlines = %d after cancel", f.deadlines())
 	}
 	f.Advance(time.Hour)
 	if ctx.Err() != context.Canceled {
@@ -334,8 +334,8 @@ func TestFakeWithTimeoutParentCanceled(t *testing.T) {
 	if ctx.Err() != context.Canceled || !errors.Is(context.Cause(ctx), errStop) {
 		t.Errorf("Err = %v, Cause = %v", ctx.Err(), context.Cause(ctx))
 	}
-	if f.Pending() != 0 {
-		t.Errorf("Pending = %d after Err reported the parent's cancellation", f.Pending())
+	if f.deadlines() != 0 {
+		t.Errorf("deadlines = %d after Err reported the parent's cancellation", f.deadlines())
 	}
 
 	parent, cancelParent = context.WithCancelCause(t.Context())
@@ -476,8 +476,8 @@ func TestFakeWithTimeoutParentAlreadyCanceled(t *testing.T) {
 	cancelParent()
 	ctx, cancel := f.WithTimeout(parent, time.Minute)
 	defer cancel()
-	if f.Pending() != 0 {
-		t.Errorf("Pending = %d: a deadline is left waiting", f.Pending())
+	if f.deadlines() != 0 {
+		t.Errorf("deadlines = %d: a deadline is left waiting", f.deadlines())
 	}
 	if ctx.Err() != context.Canceled {
 		t.Errorf("Err = %v", ctx.Err())
@@ -539,8 +539,8 @@ func TestFakeWithTimeoutDerivedParentDeadlineFirst(t *testing.T) {
 	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Second)) {
 		t.Errorf("Deadline = %s, want the parent's", d)
 	}
-	if f.Pending() != 1 {
-		t.Errorf("Pending = %d, want only the parent's deadline", f.Pending())
+	if f.deadlines() != 1 {
+		t.Errorf("deadlines = %d, want only the parent's deadline", f.deadlines())
 	}
 }
 
@@ -634,8 +634,8 @@ func TestFakeContextEarlierFakeDeadlineThroughRealOne(t *testing.T) {
 	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Second)) {
 		t.Errorf("f.Deadline = %s, want the first fake deadline", d)
 	}
-	if f.Pending() != 1 {
-		t.Errorf("Pending = %d, want 1", f.Pending())
+	if f.deadlines() != 1 {
+		t.Errorf("deadlines = %d, want 1", f.deadlines())
 	}
 }
 
@@ -703,4 +703,28 @@ func TestFakeContextWithRealNetwork(t *testing.T) {
 			t.Fatal("the request didn't end after Advance")
 		}
 	})
+}
+
+// TestFakeBlockUntilIgnoresContextDeadlines is code under test that sets a
+// context deadline, then sleeps: BlockUntil(1) must wait for the sleep.
+func TestFakeBlockUntilIgnoresContextDeadlines(t *testing.T) {
+	f := NewFake(t, start)
+	slept := make(chan struct{})
+	go func() {
+		_, cancel := f.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		time.Sleep(10 * time.Millisecond) // real time between the deadline and the sleep
+		f.Sleep(time.Second)
+		close(slept)
+	}()
+	f.BlockUntil(1)
+	if f.Pending() != 1 {
+		t.Errorf("Pending = %d, want only the sleep", f.Pending())
+	}
+	f.Advance(time.Second)
+	select {
+	case <-slept:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the sleep didn't end: Advance came before it")
+	}
 }
