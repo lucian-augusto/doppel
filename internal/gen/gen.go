@@ -337,8 +337,9 @@ func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]ta
 		}
 	}
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedImports | packages.NeedDeps,
-		Dir:  dir,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedImports | packages.NeedDeps |
+			packages.NeedModule,
+		Dir: dir,
 	}, paths...)
 	if err != nil {
 		return nil, fmt.Errorf("load packages: %w", err)
@@ -548,7 +549,10 @@ func unusableDecls(p *packages.Package, wanted []string, byName bool, output str
 // example.com/mod/pkg/file.go, and the build cache shares copies between
 // checkouts in different directories, so it can name the first checkout's
 // file. It is then matched by its base name, unique among the files of a
-// package's directory.
+// package's directory, if the path ends with the package's directory in its
+// module and that name (pkg/file.go, or file.go for the module's root
+// package): a //line path naming a file of the same name in another
+// directory gives "".
 func sourceFile(p *packages.Package, pos token.Pos) string {
 	name := p.Fset.PositionFor(pos, false).Filename
 	for _, f := range p.GoFiles {
@@ -560,13 +564,36 @@ func sourceFile(p *packages.Package, pos token.Pos) string {
 	if line == "" || line == name {
 		return ""
 	}
-	base := filepath.Base(filepath.FromSlash(line)) // //line may use the other separator on Windows
+	for _, f := range p.GoFiles {
+		if filepath.Clean(f) == filepath.Clean(filepath.FromSlash(line)) {
+			return f // the source's own path, as built without -trimpath
+		}
+	}
+	line = filepath.ToSlash(filepath.FromSlash(line)) // //line may use the other separator on Windows
+	base := path.Base(line)
+	// Another checkout's or a trimmed path ends with the package's directory
+	// in its module, then the file: a file of the same name elsewhere doesn't.
+	want := path.Join(moduleDir(p), base)
+	if line != want && !strings.HasSuffix(line, "/"+want) {
+		return ""
+	}
 	for _, f := range p.GoFiles {
 		if filepath.Base(f) == base {
 			return f
 		}
 	}
 	return ""
+}
+
+// moduleDir returns p's directory relative to its module's root, with
+// slashes: "" for the module's root package. A package without a module, in
+// the standard library or GOPATH, is relative to the src directory there,
+// which its import path names too.
+func moduleDir(p *packages.Package) string {
+	if p.Module == nil {
+		return p.PkgPath
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(p.PkgPath, p.Module.Path), "/")
 }
 
 // notInEveryBuild checks that a type of another package, declared in the
