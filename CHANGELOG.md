@@ -7,6 +7,12 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-17
+
+Requires Go 1.26 or newer. **Breaking:** `clock.Clock` has five new methods, which your
+own implementations need, unless they embed a `Clock`; see "Added". `assert.Len` is
+renamed `assert.HasLength`; the old name still works until the next release.
+
 ### Added
 
 - **`doppel check [packages]`** checks, without writing anything, that the generated
@@ -37,7 +43,6 @@ versions may contain breaking changes; they will be listed here.
   Calls with a plain string, such as `match.HasPrefix("o-")`, still give a
   `Matcher[string]` and don't change; only code using these functions as values, such
   as `f := match.HasPrefix`, needs a type argument.
-
 - **`assert.Len` is now `assert.HasLength`**: the descriptive name, as `match.HasLength`
   already is. Failure messages say `assert.HasLength`.
 
@@ -268,7 +273,8 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
-[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/lucian-augusto/doppel/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lucian-augusto/doppel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lucian-augusto/doppel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lucian-augusto/doppel/compare/v0.2.0...v0.3.0
