@@ -14,7 +14,7 @@ type mock struct{ name string }
 
 func TestNamesTakenByThePackage(t *stdtesting.T) {
 	f := NewMockFetcher(t)
-	f.When().FetchMatching(match.Any[*nethttp.Request](), match.Eq(stdtime.Second)).Return("ok", nil)
+	f.When().FetchMatching(match.Any[*nethttp.Request](), match.Equal(stdtime.Second)).Return("ok", nil)
 	f.When().Fetch(nil, stdtime.Minute).Return("", nil).Delay(stdtime.Millisecond)
 
 	req, err := nethttp.NewRequest(http, "http://example.com", nil)

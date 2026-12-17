@@ -38,6 +38,17 @@ versions may contain breaking changes; they will be listed here.
   `Matcher[string]` and don't change; only code using these functions as values, such
   as `f := match.HasPrefix`, needs a type argument.
 
+- **`match.Eq` is now `match.Equal`, and `assert.Len` is now `assert.HasLength`**: the
+  descriptive names, matching `assert.Equal` and `match.HasLength`. Failure messages say
+  `assert.HasLength`.
+
+### Deprecated
+
+- **`match.Eq` and `assert.Len`** call `match.Equal` and `assert.HasLength`, and will be
+  removed in the next release. Rename them by hand, replacing `match.Eq(` with
+  `match.Equal(` and `assert.Len(` with `assert.HasLength(`: `go fix ./...` only rewrites
+  calls that spell out their type arguments, such as `match.Eq[int](3)`.
+
 ### Fixed
 
 - **`doppel gen` matches a cgo file's copy to its source by directory too** (#37): the copy's
@@ -102,7 +113,7 @@ Requires Go 1.26 or newer.
   `That`, which takes a matcher from package `match`. The value being checked comes
   first; a failed assertion stops the test and reports at its line. `Eventually` and
   `Never` wait with the `time` package, so they run instantly inside `clock.Test`.
-  `Equal` compares like `match.Eq` and lists the paths that differ. `Len`, `Empty` and
+  `Equal` compares like `match.Equal` and lists the paths that differ. `Len`, `Empty` and
   `NotEmpty` look inside interfaces, so they work on decoded JSON and
   `map[string]any`, where null is empty.
   `assert.All` checks several things at once, like JUnit's `assertAll`: inside it,
@@ -111,16 +122,16 @@ Requires Go 1.26 or newer.
   failures reported after it, such as a mock's unmet expectations at cleanup, still
   fail the test.
 - **Package `match`.** The matchers moved from `mock` to their own package, so the
-  assertions can share them: `match.Eq`, `match.HasPrefix`, `match.Between`
+  assertions can share them: `match.Equal`, `match.HasPrefix`, `match.Between`
   and the rest, under the same names. `mock.Matcher` is now an alias of
   `match.Matcher`, so generated mocks keep compiling without regenerating them.
-- **`match.Same(p)`** matches the pointer `p` itself, where `match.Eq(p)` matches any
+- **`match.Same(p)`** matches the pointer `p` itself, where `match.Equal(p)` matches any
   pointer to an equal value: JUnit's `assertSame` next to `assertEquals`, or
   Mockito's `same()` next to `eq()`.
 
 ### Changed
 
-- **`Eq` and `Contains` use a type's `Equal` method.** A value whose type has a method
+- **`Equal` and `Contains` use a type's `Equal` method.** A value whose type has a method
   `Equal(T) bool`, such as `time.Time` or `net.IP`, is compared with it, at every level
   of structs, slices and maps, unexported fields included. Two `time.Time` values for
   the same instant in different time zones now match, where `reflect.DeepEqual`, used
@@ -214,7 +225,7 @@ Requires Go 1.26 or newer.
   - Stubs still see the arguments as passed, so `Do` answers can write into them.
   - The copy follows struct fields, arrays, interface values and elements. It
     doesn't follow pointers or set unexported fields.
-  - Copies compare equal to the original with `Eq` and the exact forms. Tests that
+  - Copies compare equal to the original with `Equal` and the exact forms. Tests that
     compare the **address** of a recorded slice or map with the original no longer
     match.
   - Changing an argument after the call returns no longer causes data-race reports
@@ -242,7 +253,7 @@ The first release. Requires Go 1.26 or newer.
   module's `go` line already meets it).
 - **Mocks** (`mock` package): strict by default, with unexpected calls and unused
   stubs checked automatically when the test ends, or `mock.Lenient()`.
-  - Stubbing with exact values or matchers (`Eq`, `Any`, `That`, `Not`), and answers
+  - Stubbing with exact values or matchers (`Equal`, `Any`, `That`, `Not`), and answers
     set by `Return`, `Do`, `Times`, `Once`, `AnyTimes` and `Delay`.
   - Argument captors (`mock.Captor`).
   - Verification after the fact (`Verify`, with `Times`, `Once`, `Never`,

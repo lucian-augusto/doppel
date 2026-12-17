@@ -301,21 +301,31 @@ func That[T any](t testing.TB, actual T, m match.Matcher[T]) {
 // ---------------------------------------------------------------------------
 // Collections
 
-// Len checks that actual, a string, slice, array, map or channel, has length
+// HasLength checks that actual, a string, slice, array, map or channel, has length
 // n. Any other type fails. For an interface, such as a value from a
 // map[string]any, it checks the value the interface holds; so do Empty and
 // NotEmpty. A nil interface, such as JSON's null, is empty.
-func Len[T any](t testing.TB, actual T, n int) {
+func HasLength[T any](t testing.TB, actual T, n int) {
 	t.Helper()
 	l, ok := length(actual)
 	switch {
 	case nilInterface(actual) && n != 0:
-		fail(t, "Len", fmt.Sprintf("actual nil %s, expected length %d", typeName[T](), n))
+		fail(t, "HasLength", fmt.Sprintf("actual nil %s, expected length %d", typeName[T](), n))
 	case !ok:
-		fail(t, "Len", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
+		fail(t, "HasLength", fmt.Sprintf("actual %s, which has no length", typeName[T]()))
 	case l != n:
-		fail(t, "Len", fmt.Sprintf("actual length %d, expected %d: %s", l, n, value.Short(any(actual))))
+		fail(t, "HasLength", fmt.Sprintf("actual length %d, expected %d: %s", l, n, value.Short(any(actual))))
 	}
+}
+
+// Len is the former name of HasLength.
+//
+// Deprecated: use HasLength. Len will be removed in the next release.
+//
+//go:fix inline
+func Len[T any](t testing.TB, actual T, n int) {
+	t.Helper()
+	HasLength(t, actual, n)
 }
 
 // Empty checks that actual, a string, slice, array, map or channel, has
