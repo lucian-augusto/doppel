@@ -25,6 +25,14 @@ type Clock interface {
 	WithTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc)
 	// WithDeadline is context.WithDeadline on this clock.
 	WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc)
+	// WithTimeoutCause is context.WithTimeoutCause on this clock.
+	WithTimeoutCause(parent context.Context, d time.Duration, cause error) (context.Context, context.CancelFunc)
+	// WithDeadlineCause is context.WithDeadlineCause on this clock.
+	WithDeadlineCause(
+		parent context.Context,
+		deadline time.Time,
+		cause error,
+	) (context.Context, context.CancelFunc)
 	// Deadline returns ctx's deadline in this clock's time, to compare with
 	// Now: compare ctx.Deadline() with time.Now, and c.Deadline(ctx) with
 	// c.Now(). ok is false if ctx has no deadline.
@@ -67,6 +75,22 @@ func (realClock) WithTimeout(parent context.Context, d time.Duration) (context.C
 
 func (realClock) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
 	return context.WithDeadline(parent, deadline)
+}
+
+func (realClock) WithTimeoutCause(
+	parent context.Context,
+	d time.Duration,
+	cause error,
+) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(parent, d, cause)
+}
+
+func (realClock) WithDeadlineCause(
+	parent context.Context,
+	deadline time.Time,
+	cause error,
+) (context.Context, context.CancelFunc) {
+	return context.WithDeadlineCause(parent, deadline, cause)
 }
 
 func (realClock) Deadline(ctx context.Context) (time.Time, bool) { return ctx.Deadline() }

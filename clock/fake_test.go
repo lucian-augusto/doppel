@@ -838,3 +838,55 @@ func TestFakeContextAfterSlowSetup(t *testing.T) {
 		t.Errorf("after Advance: f.Deadline = %s, want exactly %s", d, start.Add(500*time.Millisecond))
 	}
 }
+
+// The Cause variants report their cause when the deadline passes, on a Fake
+// as on the real clock (in a bubble), also through a derived context.
+func TestWithTimeoutCause(t *testing.T) {
+	errSlow := errors.New("too slow")
+	type result struct{ err, cause, derived error }
+	expire := func(c Clock, advance func(time.Duration), cause error) result {
+		ctx, cancel := c.WithTimeoutCause(t.Context(), time.Second, cause)
+		defer cancel()
+		child, cancelChild := context.WithCancel(ctx)
+		defer cancelChild()
+		advance(time.Second)
+		<-child.Done()
+		return result{ctx.Err(), context.Cause(ctx), context.Cause(child)}
+	}
+	for _, cause := range []error{errSlow, nil} {
+		want := cause
+		if want == nil {
+			want = context.DeadlineExceeded
+		}
+		f := NewFake(t, start)
+		got := expire(f, f.Advance, cause)
+		var onReal result
+		Test(t, func(t *testing.T) { onReal = expire(Real(), time.Sleep, cause) })
+		for name, r := range map[string]result{"Fake": got, "Real": onReal} {
+			if !errors.Is(r.err, context.DeadlineExceeded) || !errors.Is(r.cause, want) || !errors.Is(r.derived, want) {
+				t.Errorf("%s, cause %v: Err = %v, Cause = %v, derived Cause = %v; want %v, %v, %v",
+					name, cause, r.err, r.cause, r.derived, context.DeadlineExceeded, want, want)
+			}
+		}
+	}
+
+	// Cancelled first, or by parent: the cause isn't used.
+	f := NewFake(t, start)
+	ctx, cancel := f.WithDeadlineCause(t.Context(), start.Add(time.Second), errSlow)
+	cancel()
+	if !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(context.Cause(ctx), context.Canceled) {
+		t.Errorf("cancelled: Err = %v, Cause = %v", ctx.Err(), context.Cause(ctx))
+	}
+	errStop := errors.New("stop")
+	parent, cancelParent := context.WithCancelCause(t.Context())
+	ctx, cancel = f.WithDeadlineCause(parent, start.Add(time.Second), errSlow)
+	defer cancel()
+	cancelParent(errStop)
+	if !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(context.Cause(ctx), errStop) {
+		t.Errorf("parent cancelled: Err = %v, Cause = %v; want Canceled, the parent's", ctx.Err(), context.Cause(ctx))
+	}
+	f.Advance(time.Second)
+	if !errors.Is(context.Cause(ctx), errStop) {
+		t.Errorf("after the deadline: Cause = %v, want still the parent's", context.Cause(ctx))
+	}
+}

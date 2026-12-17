@@ -200,6 +200,29 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // behaviour, use clock.Test, where context.WithTimeout itself runs on fake
 // time.
 func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	return f.WithDeadlineCause(parent, deadline, nil)
+}
+
+// WithTimeoutCause is context.WithTimeoutCause on the fake clock: like
+// WithTimeout, but when the deadline passes, context.Cause reports cause.
+func (f *Fake) WithTimeoutCause(
+	parent context.Context,
+	d time.Duration,
+	cause error,
+) (context.Context, context.CancelFunc) {
+	return f.WithDeadlineCause(parent, f.Now().Add(d), cause)
+}
+
+// WithDeadlineCause is context.WithDeadlineCause on the fake clock: like
+// WithDeadline, but when the deadline passes, Err reports
+// context.DeadlineExceeded and context.Cause reports cause, or
+// context.DeadlineExceeded if cause is nil. Cancelling it, or parent ending,
+// reports the same as with WithDeadline.
+func (f *Fake) WithDeadlineCause(
+	parent context.Context,
+	deadline time.Time,
+	cause error,
+) (context.Context, context.CancelFunc) {
 	if d, ok := f.ownDeadline(parent); ok && !d.After(deadline) {
 		return context.WithCancel(parent) // a fake deadline of parent's comes first
 	}
@@ -208,9 +231,9 @@ func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context
 	f.mu.Lock()
 	c.realAt, c.fakeAt = time.Now(), f.now
 	f.mu.Unlock()
-	c.timer = &fakeTimer{f: f, expire: func() { c.finish(context.DeadlineExceeded) }}
+	c.timer = &fakeTimer{f: f, expire: func() { c.finish(context.DeadlineExceeded, cause) }}
 	if err := inner.Err(); err != nil { // parent done already: no deadline to wait for
-		c.finish(err)
+		c.finish(err, nil)
 		return c, func() {}
 	}
 	// Scheduled before the hook below, so the hook's Stop can't come first and
@@ -219,12 +242,12 @@ func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context
 	f.scheduleLocked(c.timer, deadline.Sub(f.now))
 	f.mu.Unlock()
 	context.AfterFunc(inner, func() { // parent done, or c finished
-		c.finish(inner.Err())
+		c.finish(inner.Err(), nil)
 		c.timer.Stop()
 	})
 	return c, func() {
 		c.timer.Stop()
-		c.finish(context.Canceled)
+		c.finish(context.Canceled, nil)
 	}
 }
 
@@ -469,7 +492,7 @@ func (c *fakeContext) followParent() {
 		return
 	}
 	if err := c.Context.Err(); err != nil {
-		c.finish(err)
+		c.finish(err, nil)
 		c.timer.Stop()
 	}
 }
@@ -502,23 +525,27 @@ func (c *fakeContext) String() string {
 	return fmt.Sprintf("clock.Fake.WithDeadline(%s)", c.deadline.Format(time.RFC3339Nano))
 }
 
-// finish ends the context with err, unless it has ended already. If parent
+// finish ends the context with err and cause, or err if cause is nil, unless
+// it has ended already. If parent
 // has ended, inner has too, and its Err wins, as in the context package: the
 // cause is then the parent's. Err and the cause (inner's) are set before Done
 // closes, and the AfterFunc functions, which cancel derived contexts, run
 // before it returns. It may run with the Fake's lock held: none of this calls
 // the Fake.
-func (c *fakeContext) finish(err error) {
+func (c *fakeContext) finish(err, cause error) {
 	c.mu.Lock()
 	if c.err != nil {
 		c.mu.Unlock()
 		return
 	}
 	if innerErr := c.Context.Err(); innerErr != nil {
-		err = innerErr
+		err = innerErr // parent's; cancel below keeps its cause
+	}
+	if cause == nil {
+		cause = err
 	}
 	c.err = err
-	c.cancel(err)
+	c.cancel(cause)
 	close(c.done)
 	funcs := c.funcs
 	c.funcs = nil
