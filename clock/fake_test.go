@@ -805,3 +805,36 @@ func TestFakeDeadlineExactAfterRealDelay(t *testing.T) {
 		t.Error("budget: want 6s to fit and 6s+1ns not to")
 	}
 }
+
+// TestFakeContextAfterSlowSetup creates a short timeout after real time has
+// passed since NewFake, as slow test setup does.
+func TestFakeContextAfterSlowSetup(t *testing.T) {
+	f := NewFake(t, start)
+	time.Sleep(600 * time.Millisecond) // real setup, longer than the timeout
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+
+	ctx, cancel := f.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	if d, _ := ctx.Deadline(); !near(d, time.Now().Add(500*time.Millisecond)) {
+		t.Errorf("Deadline = %s, want 500ms from the real now", d)
+	}
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(500 * time.Millisecond)) {
+		t.Errorf("f.Deadline = %s, want exactly %s", d, start.Add(500*time.Millisecond))
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("DialContext: %v", err)
+	}
+	_ = conn.Close()
+
+	// After an Advance, the Advance is the anchor.
+	time.Sleep(50 * time.Millisecond)
+	f.Advance(100 * time.Millisecond)
+	if d, _ := ctx.Deadline(); !near(d, time.Now().Add(400*time.Millisecond)) {
+		t.Errorf("after Advance(100ms): Deadline = %s, want 400ms from the real now", d)
+	}
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(500 * time.Millisecond)) {
+		t.Errorf("after Advance: f.Deadline = %s, want exactly %s", d, start.Add(500*time.Millisecond))
+	}
+}
