@@ -304,12 +304,6 @@ func TestAssertions(t *testing.T) {
 			func(t testing.TB) { HasLength(t, 5, 1) },
 			"assert.HasLength: actual int, which has no length",
 		},
-		{"Len, deprecated", func(t testing.TB) { Len(t, []int{1, 2}, 2) }, ""},
-		{
-			"Len fails",
-			func(t testing.TB) { Len(t, []int{1}, 2) },
-			"assert.HasLength: actual length 1, expected 2: []int{1}",
-		},
 		{"Empty", func(t testing.TB) { Empty(t, "") }, ""},
 		{"Empty nil slice", func(t testing.TB) { Empty(t, []int(nil)) }, ""},
 		{
