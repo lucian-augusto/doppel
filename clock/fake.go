@@ -168,16 +168,18 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // when Advance or Set reaches deadline, and is done when they return, with
 // Err and context.Cause reporting context.DeadlineExceeded.
 //
-// Its Deadline method answers in real time, as the code reading it expects:
-// net and net/http set socket deadlines from it, and context.WithTimeout
-// compares it with time.Now. It returns the real time of the later of the
-// context's creation and the Fake's last Advance or Set, plus the fake time
-// left then, in the past once that is used up; like any context's deadline, it doesn't move until the Fake's time does.
-// So real I/O under the context gets as much real time as fake time is left,
-// counted from the later of the context's creation and the last Advance:
-// while the test doesn't advance the Fake, real time still runs out. A fake timeout of 5s around a real dial that hangs
-// also ends after 5s of real time, if Advance doesn't end it first. Compare ctx.Deadline() with time.Now, and
-// f.Deadline(ctx), its deadline on the fake clock, with f.Now.
+// Its Deadline method answers in real time, as the code reading it expects: net
+// and net/http set socket deadlines from it, and context.WithTimeout compares
+// it with time.Now. It returns the real time of the later of the context's
+// creation and the Fake's last Advance or Set, plus the fake time left then, in
+// the past once that is used up; like any context's deadline, it doesn't move
+// until the Fake's time does. So real I/O under the context gets as much real
+// time as fake time is left, counted from the later of the context's creation
+// and the last Advance: while the test doesn't advance the Fake, real time
+// still runs out. A fake timeout of 5s around a real dial that hangs also ends
+// after 5s of real time, if Advance doesn't end it first. Compare
+// ctx.Deadline() with time.Now, and f.Deadline(ctx), its deadline on the fake
+// clock, with f.Now.
 //
 // As with context.WithDeadline, if parent has an earlier deadline on this
 // Fake, the context is a plain context.WithCancel(parent). A deadline in real
