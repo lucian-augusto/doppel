@@ -172,8 +172,8 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // left until deadline, in the past once that is used up. So real I/O under the
 // context gets as much real time as fake time is left, and a fake timeout
 // of 5s around a real dial that hangs also ends after 5s of real time, if
-// Advance doesn't end it first. To check the deadline on the fake clock, use
-// f.Deadline(ctx).
+// Advance doesn't end it first. Compare ctx.Deadline() with time.Now, and
+// f.Deadline(ctx), its deadline on the fake clock, with f.Now.
 //
 // As with context.WithDeadline, if parent has an earlier deadline on this
 // Fake, the context is a plain context.WithCancel(parent). A deadline in real
@@ -194,7 +194,7 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 // behaviour, use clock.Test, where context.WithTimeout itself runs on fake
 // time.
 func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
-	if d, ok := f.Deadline(parent); ok && !d.After(deadline) {
+	if d, ok := f.ownDeadline(parent); ok && !d.After(deadline) {
 		return context.WithCancel(parent) // a fake deadline of parent's comes first
 	}
 	inner, cancel := context.WithCancelCause(parent)
@@ -219,12 +219,28 @@ func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context
 	}
 }
 
-// Deadline returns the deadline, on this fake clock, of ctx: that of the
-// closest context in ctx's chain made by this Fake's WithTimeout or
-// WithDeadline. ok is false if there is none. Use it to check the deadline the
-// code under test set, which ctx.Deadline() gives in real time (see
-// WithDeadline).
+// Deadline returns ctx's deadline on the fake clock, to compare with Now:
+// ctx.Deadline() gives it in real time (see WithDeadline). It is the earliest
+// of the deadlines in ctx's chain: this Fake's exactly, and others, such as
+// one from context.WithTimeout, as the fake time now plus the real time left.
+// ok is false if ctx has no deadline.
 func (f *Fake) Deadline(ctx context.Context) (deadline time.Time, ok bool) {
+	rd, ok := ctx.Deadline()
+	if !ok {
+		return time.Time{}, false
+	}
+	d := f.Now().Add(time.Until(rd))
+	// When the earliest deadline is this Fake's own, d is it plus the drift
+	// between the two clock readings: give the exact one.
+	if own, ok := f.ownDeadline(ctx); ok && !d.Before(own.Add(-time.Millisecond)) {
+		return own, true
+	}
+	return d, true
+}
+
+// ownDeadline returns the deadline of the closest context in ctx's chain made
+// by this Fake's WithTimeout or WithDeadline.
+func (f *Fake) ownDeadline(ctx context.Context) (time.Time, bool) {
 	if c, _ := ctx.Value(fakeContextKey{f}).(*fakeContext); c != nil {
 		return c.deadline, true
 	}

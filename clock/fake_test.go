@@ -509,8 +509,8 @@ func TestFakeWithTimeoutRealParentDeadline(t *testing.T) {
 	defer cancelParent()
 	ctx, cancel := f.WithTimeout(parent, time.Hour)
 	defer cancel()
-	if d, _ := f.Deadline(ctx); !d.Equal(f.Now().Add(time.Hour)) {
-		t.Errorf("Deadline = %s, want the fake one", d)
+	if d, _ := f.ownDeadline(ctx); !d.Equal(f.Now().Add(time.Hour)) {
+		t.Errorf("own deadline = %s, want the fake one kept", d)
 	}
 	f.Advance(time.Hour)
 	if ctx.Err() != context.DeadlineExceeded {
@@ -523,8 +523,8 @@ func TestFakeWithTimeoutRealParentDeadline(t *testing.T) {
 	defer cancelOther()
 	ctx, cancel = f.WithTimeout(otherCtx, time.Hour)
 	defer cancel()
-	if d, _ := f.Deadline(ctx); !d.Equal(f.Now().Add(time.Hour)) {
-		t.Errorf("with another Fake's parent: Deadline = %s, want this one's", d)
+	if d, _ := f.ownDeadline(ctx); !d.Equal(f.Now().Add(time.Hour)) {
+		t.Errorf("with another Fake's parent: own deadline = %s, want this one's kept", d)
 	}
 }
 
@@ -616,8 +616,9 @@ func TestFakeContextDeadlineRealParentFirst(t *testing.T) {
 	if d, _ := ctx.Deadline(); !near(d, time.Now().Add(time.Minute)) {
 		t.Errorf("Deadline = %s; want the parent's, a minute from the real now", d)
 	}
-	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(time.Hour)) {
-		t.Errorf("f.Deadline = %s, want the fake one", d)
+	// On the fake clock: the parent's, converted.
+	if d, _ := f.Deadline(ctx); !near(d, start.Add(time.Minute)) {
+		t.Errorf("f.Deadline = %s, want the parent's, a minute from the fake now", d)
 	}
 }
 
@@ -726,5 +727,52 @@ func TestFakeBlockUntilIgnoresContextDeadlines(t *testing.T) {
 	case <-slept:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the sleep didn't end: Advance came before it")
+	}
+}
+
+// budgetLeft is code under test that takes a Clock and checks the time left
+// before trying again, as code budgeting retries does.
+func budgetLeft(c Clock, ctx context.Context, backoff time.Duration) bool {
+	dl, ok := c.Deadline(ctx)
+	return !ok || !c.Now().Add(backoff).After(dl)
+}
+
+func TestClockDeadlineForBudgets(t *testing.T) {
+	for _, at := range []time.Time{
+		time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), // long before the real now
+		time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC), // long after
+	} {
+		f := NewFake(t, at)
+		ctx, cancel := f.WithTimeout(t.Context(), 10*time.Second)
+		if d, _ := f.Deadline(ctx); !d.Equal(at.Add(10 * time.Second)) {
+			t.Errorf("%d: f.Deadline = %s, want the exact fake one", at.Year(), d)
+		}
+		if !budgetLeft(f, ctx, 5*time.Second) {
+			t.Errorf("%d: no budget for 5s with 10s left", at.Year())
+		}
+		f.Advance(6 * time.Second)
+		if budgetLeft(f, ctx, 5*time.Second) {
+			t.Errorf("%d: budget for 5s with 4s left", at.Year())
+		}
+		// A real deadline under it, converted to the fake clock.
+		sub, cancelSub := context.WithTimeout(ctx, time.Second)
+		if d, _ := f.Deadline(sub); !near(d, f.Now().Add(time.Second)) {
+			t.Errorf("%d: f.Deadline of context.WithTimeout(ctx, 1s) = %s, want 1s from the fake now", at.Year(), d)
+		}
+		cancelSub()
+		cancel()
+	}
+
+	if _, ok := NewFake(t, start).Deadline(t.Context()); ok {
+		t.Error("Fake.Deadline of a context without a deadline: ok")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	want, _ := ctx.Deadline()
+	if d, ok := Real().Deadline(ctx); !ok || !d.Equal(want) {
+		t.Errorf("Real().Deadline = %s, %v; want ctx.Deadline()", d, ok)
+	}
+	if _, ok := Real().Deadline(t.Context()); ok {
+		t.Error("Real().Deadline of a context without a deadline: ok")
 	}
 }

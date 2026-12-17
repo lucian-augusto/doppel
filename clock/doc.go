@@ -68,7 +68,14 @@
 // A Fake's context expires on Advance, but reports its Deadline in real time,
 // as the real time now plus the fake time left: net, net/http and
 // context.WithTimeout read it that way, so real I/O under it works, with as
-// much real time as fake time is left. Fake.Deadline gives the deadline on the
-// fake clock. Contexts derived from such a context end shortly after it rather
-// than at once. See Fake.WithDeadline; clock.Test has neither difference.
+// much real time as fake time is left. To compare a deadline with the Clock's
+// Now, read it with the Clock's Deadline method: compare ctx.Deadline() with
+// time.Now, and c.Deadline(ctx) with c.Now().
+//
+//	if dl, ok := c.Deadline(ctx); ok && c.Now().Add(backoff).After(dl) {
+//		return errNoTimeLeft // not ctx.Deadline(): it is in real time
+//	}
+//
+// Contexts derived from such a context end shortly after it rather than at
+// once. See Fake.WithDeadline; clock.Test has neither difference.
 package clock

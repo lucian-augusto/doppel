@@ -280,8 +280,10 @@ func TestRetry_BacksOffExponentially(t *testing.T) {
   in tests, with `Advance`, `Set` and `BlockUntil`. Take context deadlines from it too,
   with `c.WithTimeout(ctx, d)` instead of `context.WithTimeout(ctx, d)`, so they expire
   on `Advance`. Such a context still reports its `Deadline()` in real time (the real now
-  plus the fake time left), as `net` and `net/http` expect, so real I/O under it works;
-  `f.Deadline(ctx)` gives the deadline on the fake clock.
+  plus the fake time left), as `net` and `net/http` expect, so real I/O under it works.
+  To compare a deadline with `c.Now()`, read it with `c.Deadline(ctx)`, which gives it in
+  the clock's time: compare `ctx.Deadline()` with `time.Now`, and `c.Deadline(ctx)` with
+  `c.Now()`.
 
 See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an expiring cache.
 
