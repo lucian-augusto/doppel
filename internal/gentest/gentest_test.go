@@ -27,13 +27,13 @@ func TestVariadicAndNoResults(t *testing.T) {
 	l.When().Log(1, "plain")                 // no variadic args
 	l.When().Log(2, "with args", "user", 42) // exact variadic args
 	l.When().LogMatching(
-		match.Equal(3),
+		match.Eq(3),
 		match.Any[string](),
 		match.That("two args", func(a []any) bool { return len(a) == 2 }),
 	)
 
 	var seen []string
-	l.When().LogMatching(match.Equal(4), match.Any[string](), match.Any[[]any]()).
+	l.When().LogMatching(match.Eq(4), match.Any[string](), match.Any[[]any]()).
 		Do(func(level int, msg string, args ...any) { seen = append(seen, msg) })
 
 	var lg Logger = l
@@ -56,7 +56,7 @@ func TestGenericInterface(t *testing.T) {
 	s.When().Get("a").Return(1, true)
 	s.When().GetMatching(match.Any[string]()).Return(0, false)
 	keys := mock.Captor[int]()
-	s.When().PutMatching(match.Equal("b"), keys).Return(nil)
+	s.When().PutMatching(match.Eq("b"), keys).Return(nil)
 	s.When().Keys().Return([]string{"a", "b"})
 
 	var st Store[string, int] = s
@@ -99,7 +99,7 @@ func TestUnnamedAndReservedParameterNames(t *testing.T) {
 		match.Any[map[string]int](),
 		match.Any[io.Reader](),
 		match.Any[func() error](),
-		match.Equal(othermock.Thing{ID: 9}),
+		match.Eq(othermock.Thing{ID: 9}),
 	)
 	w.When().Blank("", 0).Return(true)
 	w.When().PingMatching(match.Any[context.Context]()).Return(nil)
@@ -196,7 +196,7 @@ func TestParametersNamedLikeBuiltins(t *testing.T) {
 	b := NewMockBuiltins(t)
 	b.When().Log(3, "n")
 	b.When().Log(1, "n", "a", 2)
-	b.When().WrapMatching(match.Any[error](), match.Equal[any](7)).Return(io.EOF)
+	b.When().WrapMatching(match.Any[error](), match.Eq[any](7)).Return(io.EOF)
 
 	b.Log(3, "n")
 	b.Log(1, "n", "a", 2)

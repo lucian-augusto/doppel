@@ -18,8 +18,8 @@ var anyCtx = match.Any[context.Context]()
 func TestRetry_BacksOffExponentially(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, match.Equal("/data")).Return(nil, ErrTemporary).Times(3)
-		f.When().FetchMatching(anyCtx, match.Equal("/data")).Return([]byte("ok"), nil).Once()
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return(nil, ErrTemporary).Times(3)
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return([]byte("ok"), nil).Once()
 
 		start := time.Now()
 		body, err := Retry(t.Context(), f, "/data", 5)
@@ -69,7 +69,7 @@ func TestRetry_StopsWhenContextEnds(t *testing.T) {
 func TestFetchWithTimeout_SlowServer(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, match.Equal("/slow")).Return([]byte("late"), nil).Delay(30 * time.Second)
+		f.When().FetchMatching(anyCtx, match.Eq("/slow")).Return([]byte("late"), nil).Delay(30 * time.Second)
 
 		start := time.Now()
 		_, err := FetchWithTimeout(t.Context(), f, "/slow", 5*time.Second)

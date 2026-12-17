@@ -11,13 +11,13 @@
 //
 // # Equal and Same
 //
-// Equal compares values: two different pointers to equal structs match, and so
+// Eq compares values: two different pointers to equal structs match, and so
 // do two time.Time values for the same instant in different time zones. Same
 // compares identity: it matches only the very pointer it was given. This is
 // the difference between JUnit's assertEquals and assertSame, or Mockito's
 // eq() and same().
 //
-// Equal compares like reflect.DeepEqual, with one difference: a value whose type
+// Eq compares like reflect.DeepEqual, with one difference: a value whose type
 // has a method Equal(T) bool, such as time.Time or net.IP, is compared with
 // that method, at every level of a struct, slice or map, unexported fields
 // included.
@@ -55,16 +55,9 @@ type Matcher[T any] interface {
 	String() string
 }
 
-// Equal matches values equal to want: deeply equal, using a type's Equal
+// Eq matches values equal to want: deeply equal, using a type's Equal
 // method where it has one (see "Equal and Same").
-func Equal[T any](want T) Matcher[T] { return eqMatcher[T]{want: want} }
-
-// Eq is the former name of Equal.
-//
-// Deprecated: use Equal. Eq will be removed in the next release.
-//
-//go:fix inline
-func Eq[T any](want T) Matcher[T] { return Equal(want) }
+func Eq[T any](want T) Matcher[T] { return eqMatcher[T]{want: want} }
 
 type eqMatcher[T any] struct{ want T }
 
@@ -225,7 +218,7 @@ func HasLength[T any](n int) Matcher[T] {
 }
 
 // Contains matches slices holding an element equal to elem, compared like
-// Equal.
+// Eq.
 //
 // Its type is Matcher[[]E], so it doesn't fit a slice type of your own, such
 // as a mocked method's parameter of type Items, declared as type Items []Item:

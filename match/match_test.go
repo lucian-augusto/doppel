@@ -31,9 +31,9 @@ func check[T any](t *testing.T, m Matcher[T], desc string, matches []T, rejects 
 func TestEq(t *testing.T) {
 	utc := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	brt := utc.In(time.FixedZone("BRT", -3*60*60))
-	check(t, Equal(utc), "time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC)",
+	check(t, Eq(utc), "time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC)",
 		[]time.Time{utc, brt}, []time.Time{utc.Add(time.Second)})
-	check(t, Equal([]int{1, 2}), "[]int{1, 2}", [][]int{{1, 2}}, [][]int{nil, {2, 1}})
+	check(t, Eq([]int{1, 2}), "[]int{1, 2}", [][]int{{1, 2}}, [][]int{nil, {2, 1}})
 	check(t, Contains(utc), "Contains(time.Date(2026, time.December, 14, 12, 0, 0, 0, time.UTC))",
 		[][]time.Time{{brt}}, [][]time.Time{nil})
 }
@@ -49,8 +49,8 @@ func TestSame(t *testing.T) {
 	if m.Matches(twin) || m.Matches(nil) {
 		t.Error("Same(a) matches another pointer")
 	}
-	if !Equal(a).Matches(twin) {
-		t.Error("Equal(a) does not match an equal pointer") // the difference between Equal and Same
+	if !Eq(a).Matches(twin) {
+		t.Error("Eq(a) does not match an equal pointer") // the difference between Eq and Same
 	}
 	if !Same[config](nil).Matches(nil) {
 		t.Error("Same(nil) does not match nil")
@@ -166,7 +166,7 @@ func TestErrorIs(t *testing.T) {
 func TestAndOr(t *testing.T) {
 	check(t, And(HasPrefix("o-"), Not(HasSuffix("-0"))), `And(HasPrefix("o-"), Not(HasSuffix("-0")))`,
 		[]string{"o-1"}, []string{"o-0", "x-1"})
-	check(t, Or(Equal("a"), Equal("b")), `Or("a", "b")`, []string{"a", "b"}, []string{"c"})
+	check(t, Or(Eq("a"), Eq("b")), `Or("a", "b")`, []string{"a", "b"}, []string{"c"})
 	check(t, And(GreaterThan(0)), "And(GreaterThan(0))", []int{1}, []int{0})
 }
 
@@ -192,9 +192,4 @@ func TestMatcherMisusePanics(t *testing.T) {
 			tt.fn()
 		})
 	}
-}
-
-// Eq, deprecated, is Equal.
-func TestEqIsEqual(t *testing.T) {
-	check(t, Eq("a"), `"a"`, []string{"a"}, []string{"b"})
 }

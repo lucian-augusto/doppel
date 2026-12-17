@@ -90,7 +90,7 @@ func TestGet(t *testing.T) {
 	ft := runFake(func(ft *fakeT) {
 		svc := Inject[service](ft, Lenient())
 		g := Get[*greeter](ft, svc.Greeter)
-		g.on(match.Equal("bob"), match.Any[int]()).Return(ret("hi", nil))
+		g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil))
 		if got, _ := svc.Greeter.Greet("bob", 1); got != "hi" {
 			ft.Errorf("Greet = %q", got)
 		}
@@ -293,7 +293,7 @@ func TestSetupPerSubtest(t *testing.T) {
 		ft := runFake(func(ft *fakeT) { // the case's t; runFake ends it, running its cleanups
 			f := Setup[fixture](ft)
 			mocks = append(mocks, f.G)
-			f.G.on(match.Equal("bob"), match.Equal(1)).Return(ret("hi", nil)).Once()
+			f.G.on(match.Eq("bob"), match.Eq(1)).Return(ret("hi", nil)).Once()
 			if tc.call {
 				_, _ = f.Svc.g.Greet("bob", 1)
 			}
@@ -354,7 +354,7 @@ func TestInjectionOptions(t *testing.T) {
 func TestZeroOption(t *testing.T) {
 	ft := runFake(func(ft *fakeT) {
 		g := newGreeter(ft, Option{})
-		g.on(match.Equal("bob"), match.Any[int]()).Return(ret("hi", nil))
+		g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil))
 		if got, _ := g.Greet("bob", 1); got != "hi" {
 			ft.Errorf("Greet = %q", got)
 		}

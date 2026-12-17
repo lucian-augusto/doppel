@@ -258,8 +258,8 @@ for hours finish instantly, and durations are exact.
 func TestRetry_BacksOffExponentially(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		f := NewMockFetcher(t)
-		f.When().FetchMatching(anyCtx, match.Equal("/data")).Return(nil, ErrTemporary).Times(3)
-		f.When().FetchMatching(anyCtx, match.Equal("/data")).Return([]byte("ok"), nil).Once()
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return(nil, ErrTemporary).Times(3)
+		f.When().FetchMatching(anyCtx, match.Eq("/data")).Return([]byte("ok"), nil).Once()
 
 		start := time.Now()
 		Retry(t.Context(), f, "/data", 5) // sleeps 1s, 2s, 4s between tries
@@ -318,7 +318,7 @@ checkout_test.go:14: assert.Equal: values differ at 2 paths
 - Errors: `NoError`, `Error`, `ErrorIs`, `ErrorContains`, and `ErrorAs`, which returns
   the typed error. `Nil` and `NoError` explain an interface holding a nil pointer,
   which is not nil in Go.
-- Collections: `HasLength`, `Empty`, `NotEmpty`, `Contains`, `ContainsKey`, and
+- Collections: `Len`, `Empty`, `NotEmpty`, `Contains`, `ContainsKey`, and
   `ElementsMatch`, which ignores order and lists what's missing and what's unexpected.
 - Panics: `Panics`, which returns the panic's value, and `PanicsWith(t, f, matcher)`.
 - Background work: `Eventually(t, cond, timeout)` checks that a condition becomes true
@@ -358,10 +358,10 @@ can't work.
   `mock.Lenient()` gives Mockito-style zero-value answers instead.
 - **Exact values or matchers**: `When().Find("o-1")` or
   `When().FindMatching(match.HasPrefix("order-"))`. Package `match` has matchers for
-  equal values (`Equal`) and the very same pointer (`Same`), strings (`HasPrefix`,
+  equal values (`Eq`) and the very same pointer (`Same`), strings (`HasPrefix`,
   `ContainsSubstring`, `MatchesRegexp`...), ordered values (`GreaterThan`, `Between`...),
   collections (`HasLength`, `Contains`), errors (`ErrorIs`), and `That` for anything else,
-  combined with `And`, `Or` and `Not`. `Equal` uses a type's `Equal` method where it has one,
+  combined with `And`, `Or` and `Not`. `Eq` uses a type's `Equal` method where it has one,
   so two `time.Time` values for the same instant match. The string matchers also take
   string types of your own: `match.HasPrefix[OrderID]("o-")`.
 - **Sequential and dynamic answers**: `Times`, `Once`, `AnyTimes`, `Do`.
@@ -420,7 +420,7 @@ What to know:
 
 - **During the call, stubs see the arguments as passed.** A `Do` answer can
   still fill the caller's buffer, as an `io.Reader` does.
-- **Copies are equal, not identical.** `Equal` and the exact forms compare
+- **Copies are equal, not identical.** `Eq` and the exact forms compare
   contents, so they match. A test comparing addresses (`&got[0] == &buf[0]`)
   doesn't.
 - **Not copied:** what pointers point to (a `*Order` changed later shows the
