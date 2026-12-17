@@ -57,4 +57,26 @@
 // For code that can't run inside clock.Test, inject a Clock: use Real in
 // production and a Fake from NewFake in tests. A Fake only moves when the
 // test calls its Advance or Set.
+//
+// The code under test must then take its context deadlines from the Clock
+// too, with its WithTimeout and WithDeadline methods: context.WithTimeout
+// uses real time, which a Fake doesn't control.
+//
+//	ctx, cancel := c.WithTimeout(ctx, 5*time.Second) // not context.WithTimeout
+//	defer cancel()
+//
+// A Fake's context expires on Advance, but reports its Deadline in real time,
+// as a real time plus the fake time left: net, net/http and
+// context.WithTimeout read it that way, so real I/O under it works, with as
+// much real time as fake time is left, counted from the later of the
+// context's creation and the last Advance. To compare a deadline with the Clock's
+// Now, read it with the Clock's Deadline method: compare ctx.Deadline() with
+// time.Now, and c.Deadline(ctx) with c.Now().
+//
+//	if dl, ok := c.Deadline(ctx); ok && c.Now().Add(backoff).After(dl) {
+//		return errNoTimeLeft // not ctx.Deadline(): it is in real time
+//	}
+//
+// Contexts derived from such a context end shortly after it rather than at
+// once. See Fake.WithDeadline; clock.Test has neither difference.
 package clock

@@ -1,6 +1,8 @@
 package clock
 
 import (
+	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -25,12 +27,13 @@ type Fake struct {
 	mu      sync.Mutex
 	changed *sync.Cond
 	now     time.Time
+	realAt  time.Time    // the real time when now last changed, for fake contexts' real deadlines
 	pending []*fakeTimer // active timers, in creation order
 }
 
 // NewFake returns a Fake clock reading start.
 func NewFake(t testing.TB, start time.Time) *Fake {
-	f := &Fake{t: t, blockTimeout: 10 * time.Second, now: start}
+	f := &Fake{t: t, blockTimeout: 10 * time.Second, now: start, realAt: time.Now()}
 	f.changed = sync.NewCond(&f.mu)
 	return f
 }
@@ -112,6 +115,7 @@ func (f *Fake) Advance(d time.Duration) {
 		f.fireLocked(next)
 	}
 	f.now = target
+	f.realAt = time.Now()
 	f.changed.Broadcast()
 }
 
@@ -130,7 +134,8 @@ func (f *Fake) Set(at time.Time) {
 // BlockUntil waits until at least n timers, tickers or sleeps are pending.
 // Call it before Advance when the code under test starts waiting in
 // another goroutine, so the Advance doesn't happen too early. It fails the
-// test after 10 seconds of real time.
+// test after 10 seconds of real time. Context deadlines from WithTimeout and
+// WithDeadline don't count: they don't make a goroutine wait.
 func (f *Fake) BlockUntil(n int) {
 	f.t.Helper()
 	timedOut := false
@@ -143,21 +148,139 @@ func (f *Fake) BlockUntil(n int) {
 	defer timer.Stop()
 
 	f.mu.Lock()
-	for len(f.pending) < n && !timedOut {
+	for f.waitingLocked() < n && !timedOut {
 		f.changed.Wait()
 	}
-	got := len(f.pending)
+	got := f.waitingLocked()
 	f.mu.Unlock()
 	if got < n {
 		f.t.Fatalf("clock.Fake.BlockUntil(%d): only %d pending after %s", n, got, f.blockTimeout)
 	}
 }
 
-// Pending returns how many timers, tickers and sleeps are waiting.
+// WithTimeout is context.WithTimeout on the fake clock: the context expires
+// once the clock is advanced by d. See WithDeadline.
+func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	return f.WithDeadline(parent, f.Now().Add(d))
+}
+
+// WithDeadline is context.WithDeadline on the fake clock: the context expires
+// when Advance or Set reaches deadline, and is done when they return, with
+// Err and context.Cause reporting context.DeadlineExceeded.
+//
+// Its Deadline method answers in real time, as the code reading it expects: net
+// and net/http set socket deadlines from it, and context.WithTimeout compares
+// it with time.Now. It returns the real time of the later of the context's
+// creation and the Fake's last Advance or Set, plus the fake time left then, in
+// the past once that is used up; like any context's deadline, it doesn't move
+// until the Fake's time does. So real I/O under the context gets as much real
+// time as fake time is left, counted from the later of the context's creation
+// and the last Advance: while the test doesn't advance the Fake, real time
+// still runs out. A fake timeout of 5s around a real dial that hangs also ends
+// after 5s of real time, if Advance doesn't end it first. Compare
+// ctx.Deadline() with time.Now, and f.Deadline(ctx), its deadline on the fake
+// clock, with f.Now.
+//
+// As with context.WithDeadline, if parent has an earlier deadline on this
+// Fake, the context is a plain context.WithCancel(parent). A deadline in real
+// time, from context.WithTimeout, isn't compared with the fake one: the
+// context keeps its own, ends when parent does, and its Deadline reports the
+// earlier of the two.
+//
+// The context itself follows its deadline, its cancel func and parent
+// synchronously, as the context package's do: once Advance, Set, the cancel
+// func or parent's cancellation returns, Err and Done show it. If parent ended
+// first, Err and Cause are parent's.
+//
+// Contexts derived from it, with context.WithCancel or through
+// context.WithValue for example, end with the same Err, but shortly after
+// rather than at once: the context package only propagates synchronously
+// between its own contexts. Wait on their Done channel before checking them.
+// For code that derives contexts and needs the context package's exact
+// behaviour, use clock.Test, where context.WithTimeout itself runs on fake
+// time.
+func (f *Fake) WithDeadline(parent context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	if d, ok := f.ownDeadline(parent); ok && !d.After(deadline) {
+		return context.WithCancel(parent) // a fake deadline of parent's comes first
+	}
+	inner, cancel := context.WithCancelCause(parent)
+	c := &fakeContext{Context: inner, cancel: cancel, deadline: deadline, done: make(chan struct{})}
+	f.mu.Lock()
+	c.realAt, c.fakeAt = time.Now(), f.now
+	f.mu.Unlock()
+	c.timer = &fakeTimer{f: f, expire: func() { c.finish(context.DeadlineExceeded) }}
+	if err := inner.Err(); err != nil { // parent done already: no deadline to wait for
+		c.finish(err)
+		return c, func() {}
+	}
+	// Scheduled before the hook below, so the hook's Stop can't come first and
+	// leave the timer pending.
+	f.mu.Lock()
+	f.scheduleLocked(c.timer, deadline.Sub(f.now))
+	f.mu.Unlock()
+	context.AfterFunc(inner, func() { // parent done, or c finished
+		c.finish(inner.Err())
+		c.timer.Stop()
+	})
+	return c, func() {
+		c.timer.Stop()
+		c.finish(context.Canceled)
+	}
+}
+
+// Deadline returns ctx's deadline on the fake clock, to compare with Now:
+// ctx.Deadline() gives it in real time (see WithDeadline). It is the earliest
+// of the deadlines in ctx's chain: this Fake's exactly, and others, such as
+// one from context.WithTimeout, as the fake time now plus the real time left.
+// ok is false if ctx has no deadline.
+func (f *Fake) Deadline(ctx context.Context) (deadline time.Time, ok bool) {
+	rd, ok := ctx.Deadline()
+	if !ok {
+		return time.Time{}, false
+	}
+	// The real deadline of this Fake's own context is computed from anchors
+	// alone, so it matches exactly when it is the earliest. (An Advance between
+	// the two readings makes it differ: rd is then converted below, which is
+	// as good as the reading itself.)
+	if c, _ := ctx.Value(fakeContextKey{f}).(*fakeContext); c != nil && rd.Equal(c.realDeadline()) {
+		return c.deadline, true
+	}
+	return f.Now().Add(time.Until(rd)), true
+}
+
+// ownDeadline returns the deadline of the closest context in ctx's chain made
+// by this Fake's WithTimeout or WithDeadline.
+func (f *Fake) ownDeadline(ctx context.Context) (time.Time, bool) {
+	if c, _ := ctx.Value(fakeContextKey{f}).(*fakeContext); c != nil {
+		return c.deadline, true
+	}
+	return time.Time{}, false
+}
+
+// Pending returns how many timers, tickers and sleeps are waiting, as
+// BlockUntil counts them: context deadlines don't count.
 func (f *Fake) Pending() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.pending)
+	return f.waitingLocked()
+}
+
+// waitingLocked counts the pending timers other than context deadlines.
+func (f *Fake) waitingLocked() int {
+	n := 0
+	for _, ft := range f.pending {
+		if ft.expire == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// deadlines counts the pending context deadlines, for tests.
+func (f *Fake) deadlines() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.pending) - f.waitingLocked()
 }
 
 func (f *Fake) scheduleLocked(ft *fakeTimer, d time.Duration) {
@@ -180,6 +303,9 @@ func (f *Fake) fireLocked(ft *fakeTimer) {
 	}
 	if ft.fn != nil {
 		go ft.fn()
+	}
+	if ft.expire != nil {
+		ft.expire()
 	}
 	if ft.period > 0 {
 		ft.when = ft.when.Add(ft.period)
@@ -210,6 +336,7 @@ type fakeTimer struct {
 	period time.Duration
 	ch     chan time.Time
 	fn     func()
+	expire func() // run as the timer fires, with f.mu held: must not call f
 	active bool
 }
 
@@ -257,4 +384,146 @@ func (t fakeTicker) Reset(d time.Duration) {
 	f.removeLocked(t.ft)
 	t.ft.period = d
 	f.scheduleLocked(t.ft, d)
+}
+
+// fakeContext is a context whose deadline is on a Fake clock.
+//
+// Its Done channel is its own, rather than inner's, so that the context
+// package sees it as a Context it didn't create: contexts derived from it
+// are then cancelled with its Err, context.DeadlineExceeded, rather than
+// with inner's, context.Canceled. Those derived directly register with its
+// AfterFunc method, which the context package looks for, and finish cancels
+// them, saving a goroutine each; others, such as those derived through
+// context.WithValue, get a goroutine from the context package that waits on
+// Done. Value is inner's, so context.Cause finds inner's cause.
+//
+// inner follows parent synchronously, as the context package's contexts do:
+// Err and Done check it, so a cancelled parent shows at once.
+type fakeContext struct {
+	context.Context // inner: context.WithCancelCause(parent)
+	cancel          context.CancelCauseFunc
+	deadline        time.Time
+	timer           *fakeTimer
+	done            chan struct{}
+	realAt, fakeAt  time.Time // the real and fake times when it was created
+
+	mu    sync.Mutex
+	err   error
+	funcs map[*func()]struct{} // registered with AfterFunc, run by finish
+}
+
+// realDeadline returns the deadline in real time: the real time of the later
+// of the context's creation and the Fake's last change of time, plus the fake
+// time left then; in the past once that is used up. It only moves when the
+// Fake's time does.
+func (c *fakeContext) realDeadline() time.Time {
+	f := c.timer.f
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c.realAt.After(f.realAt) {
+		return c.realAt.Add(c.deadline.Sub(c.fakeAt))
+	}
+	return f.realAt.Add(c.deadline.Sub(f.now))
+}
+
+// fakeContextKey is the Value key under which a fakeContext of f gives
+// itself, for contexts derived from it too.
+type fakeContextKey struct{ f *Fake }
+
+func (c *fakeContext) Value(key any) any {
+	if key == (fakeContextKey{c.timer.f}) {
+		return c
+	}
+	return c.Context.Value(key)
+}
+
+// Deadline returns the deadline in real time, as the net and net/http
+// packages and context.WithTimeout read it (see realDeadline). If parent's
+// deadline is earlier, it returns that one.
+func (c *fakeContext) Deadline() (time.Time, bool) {
+	d := c.realDeadline()
+	if pd, ok := c.Context.Deadline(); ok && pd.Before(d) {
+		return pd, true
+	}
+	return d, true
+}
+
+func (c *fakeContext) Done() <-chan struct{} {
+	c.followParent()
+	return c.done
+}
+
+func (c *fakeContext) Err() error {
+	c.followParent()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+// followParent finishes the context if inner, and so parent, is done.
+func (c *fakeContext) followParent() {
+	c.mu.Lock()
+	finished := c.err != nil
+	c.mu.Unlock()
+	if finished {
+		return
+	}
+	if err := c.Context.Err(); err != nil {
+		c.finish(err)
+		c.timer.Stop()
+	}
+}
+
+// AfterFunc arranges for f to run when the context is done, as
+// context.AfterFunc does. The context package calls it for the contexts
+// derived from this one, so that finish cancels them.
+func (c *fakeContext) AfterFunc(f func()) (stop func() bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		go f()
+		return func() bool { return false }
+	}
+	if c.funcs == nil {
+		c.funcs = map[*func()]struct{}{}
+	}
+	key := &f
+	c.funcs[key] = struct{}{}
+	return func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, ok := c.funcs[key]
+		delete(c.funcs, key)
+		return ok
+	}
+}
+
+func (c *fakeContext) String() string {
+	return fmt.Sprintf("clock.Fake.WithDeadline(%s)", c.deadline.Format(time.RFC3339Nano))
+}
+
+// finish ends the context with err, unless it has ended already. If parent
+// has ended, inner has too, and its Err wins, as in the context package: the
+// cause is then the parent's. Err and the cause (inner's) are set before Done
+// closes, and the AfterFunc functions, which cancel derived contexts, run
+// before it returns. It may run with the Fake's lock held: none of this calls
+// the Fake.
+func (c *fakeContext) finish(err error) {
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return
+	}
+	if innerErr := c.Context.Err(); innerErr != nil {
+		err = innerErr
+	}
+	c.err = err
+	c.cancel(err)
+	close(c.done)
+	funcs := c.funcs
+	c.funcs = nil
+	c.mu.Unlock()
+	for f := range funcs {
+		(*f)()
+	}
 }

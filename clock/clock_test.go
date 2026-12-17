@@ -1,6 +1,7 @@
 package clock
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -53,6 +54,29 @@ func TestRealTickerReset(t *testing.T) {
 		<-tk.C()
 		if got := c.Since(start); got != time.Second {
 			t.Errorf("first tick after %s, want 1s", got)
+		}
+	})
+}
+
+func TestRealContexts(t *testing.T) {
+	Test(t, func(t *testing.T) {
+		c := Real()
+		start := c.Now()
+		ctx, cancel := c.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		<-ctx.Done()
+		if ctx.Err() != context.DeadlineExceeded || c.Since(start) != time.Second {
+			t.Errorf("WithTimeout: Err = %v after %s", ctx.Err(), c.Since(start))
+		}
+
+		ctx, cancel = c.WithDeadline(t.Context(), start.Add(time.Minute))
+		defer cancel()
+		if d, ok := ctx.Deadline(); !ok || !d.Equal(start.Add(time.Minute)) {
+			t.Errorf("WithDeadline: Deadline = %s, %v", d, ok)
+		}
+		<-ctx.Done()
+		if ctx.Err() != context.DeadlineExceeded {
+			t.Errorf("WithDeadline: Err = %v", ctx.Err())
 		}
 	})
 }
