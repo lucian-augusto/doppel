@@ -7,6 +7,11 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Removed
+
+- **`assert.Len`**, deprecated in v0.6.0. Use `assert.HasLength`: replace `assert.Len(`
+  with `assert.HasLength(`.
+
 ## [0.6.0] - 2026-12-17
 
 Requires Go 1.26 or newer. **Breaking:** `clock.Clock` has five new methods, which your

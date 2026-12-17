@@ -318,16 +318,6 @@ func HasLength[T any](t testing.TB, actual T, n int) {
 	}
 }
 
-// Len is the former name of HasLength.
-//
-// Deprecated: use HasLength. Len will be removed in the next release.
-//
-//go:fix inline
-func Len[T any](t testing.TB, actual T, n int) {
-	t.Helper()
-	HasLength(t, actual, n)
-}
-
 // Empty checks that actual, a string, slice, array, map or channel, has
 // length 0. Any other type fails.
 func Empty[T any](t testing.TB, actual T) {

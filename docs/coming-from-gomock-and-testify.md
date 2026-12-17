@@ -209,6 +209,7 @@ differences:
 |---|---|
 | `assert.Equal(t, expected, actual)` | `assert.Equal(t, actual, expected)` |
 | `require.NoError(t, err)` | `assert.NoError(t, err)` |
+| `assert.Len(t, actual, n)` | `assert.HasLength(t, actual, n)` |
 | `assert.ErrorAs(t, err, &target)` | `target := assert.ErrorAs[*MyErr](t, err)` |
 | `assert.ElementsMatch(t, expected, actual)` | `assert.ElementsMatch(t, actual, expected)` |
 | `assert.PanicsWithValue(t, v, f)` | `assert.PanicsWith(t, f, match.Eq(v))` |
