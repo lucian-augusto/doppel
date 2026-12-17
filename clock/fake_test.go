@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -634,4 +637,70 @@ func TestFakeContextEarlierFakeDeadlineThroughRealOne(t *testing.T) {
 	if f.Pending() != 1 {
 		t.Errorf("Pending = %d, want 1", f.Pending())
 	}
+}
+
+// TestFakeContextWithRealNetwork runs real I/O under Fake contexts, with a
+// Fake that starts long before the real now.
+func TestFakeContextWithRealNetwork(t *testing.T) {
+	received := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/wait" {
+			received <- struct{}{}
+			<-r.Context().Done() // until the client gives up
+			return
+		}
+		fmt.Fprint(w, "ok")
+	}))
+	defer srv.Close()
+	f := NewFake(t, start)
+
+	t.Run("dial", func(t *testing.T) {
+		ctx, cancel := f.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatalf("DialContext: %v", err)
+		}
+		_ = conn.Close()
+	})
+
+	t.Run("request", func(t *testing.T) {
+		ctx, cancel := f.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+		_ = resp.Body.Close()
+	})
+
+	t.Run("timeout on Advance", func(t *testing.T) {
+		ctx, cancel := f.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/wait", nil)
+		errs := make(chan error, 1)
+		go func() {
+			resp, err := srv.Client().Do(req)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+			errs <- err
+		}()
+		<-received
+		select {
+		case err := <-errs:
+			t.Fatalf("the request ended before Advance: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		f.Advance(time.Hour)
+		select {
+		case err := <-errs:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("Do: %v, want context.DeadlineExceeded", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the request didn't end after Advance")
+		}
+	})
 }

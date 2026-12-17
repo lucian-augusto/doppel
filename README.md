@@ -279,7 +279,9 @@ func TestRetry_BacksOffExponentially(t *testing.T) {
   inject a `clock.Clock`: `clock.Real()` in production, `clock.NewFake(t, start)`
   in tests, with `Advance`, `Set` and `BlockUntil`. Take context deadlines from it too,
   with `c.WithTimeout(ctx, d)` instead of `context.WithTimeout(ctx, d)`, so they expire
-  on `Advance`.
+  on `Advance`. Such a context still reports its `Deadline()` in real time (the real now
+  plus the fake time left), as `net` and `net/http` expect, so real I/O under it works;
+  `f.Deadline(ctx)` gives the deadline on the fake clock.
 
 See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an expiring cache.
 

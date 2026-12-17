@@ -65,6 +65,10 @@
 //	ctx, cancel := c.WithTimeout(ctx, 5*time.Second) // not context.WithTimeout
 //	defer cancel()
 //
-// Contexts derived from such a context end shortly after it rather than at
-// once (see Fake.WithDeadline): clock.Test doesn't have that difference.
+// A Fake's context expires on Advance, but reports its Deadline in real time,
+// as the real time now plus the fake time left: net, net/http and
+// context.WithTimeout read it that way, so real I/O under it works, with as
+// much real time as fake time is left. Fake.Deadline gives the deadline on the
+// fake clock. Contexts derived from such a context end shortly after it rather
+// than at once. See Fake.WithDeadline; clock.Test has neither difference.
 package clock
