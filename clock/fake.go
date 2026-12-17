@@ -27,12 +27,13 @@ type Fake struct {
 	mu      sync.Mutex
 	changed *sync.Cond
 	now     time.Time
+	realAt  time.Time    // the real time when now last changed, for fake contexts' real deadlines
 	pending []*fakeTimer // active timers, in creation order
 }
 
 // NewFake returns a Fake clock reading start.
 func NewFake(t testing.TB, start time.Time) *Fake {
-	f := &Fake{t: t, blockTimeout: 10 * time.Second, now: start}
+	f := &Fake{t: t, blockTimeout: 10 * time.Second, now: start, realAt: time.Now()}
 	f.changed = sync.NewCond(&f.mu)
 	return f
 }
@@ -114,6 +115,7 @@ func (f *Fake) Advance(d time.Duration) {
 		f.fireLocked(next)
 	}
 	f.now = target
+	f.realAt = time.Now()
 	f.changed.Broadcast()
 }
 
@@ -168,11 +170,13 @@ func (f *Fake) WithTimeout(parent context.Context, d time.Duration) (context.Con
 //
 // Its Deadline method answers in real time, as the code reading it expects:
 // net and net/http set socket deadlines from it, and context.WithTimeout
-// compares it with time.Now. It returns the real time now plus the fake time
-// left until deadline, in the past once that is used up. So real I/O under the
-// context gets as much real time as fake time is left, and a fake timeout
-// of 5s around a real dial that hangs also ends after 5s of real time, if
-// Advance doesn't end it first. Compare ctx.Deadline() with time.Now, and
+// compares it with time.Now. It returns the real time when the Fake's time
+// last changed plus the fake time left then, in the past once that is used
+// up; like any context's deadline, it doesn't move until the Fake's time does.
+// So real I/O under the context gets as much real time as fake time is left,
+// counted from the last Advance: while the test doesn't advance the Fake, real
+// time still runs out. A fake timeout of 5s around a real dial that hangs
+// also ends after 5s of real time, if Advance doesn't end it first. Compare ctx.Deadline() with time.Now, and
 // f.Deadline(ctx), its deadline on the fake clock, with f.Now.
 //
 // As with context.WithDeadline, if parent has an earlier deadline on this
@@ -229,13 +233,17 @@ func (f *Fake) Deadline(ctx context.Context) (deadline time.Time, ok bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	d := f.Now().Add(time.Until(rd))
-	// When the earliest deadline is this Fake's own, d is it plus the drift
-	// between the two clock readings: give the exact one.
-	if own, ok := f.ownDeadline(ctx); ok && !d.Before(own.Add(-time.Millisecond)) {
+	f.mu.Lock()
+	now, realAt := f.now, f.realAt
+	f.mu.Unlock()
+	// The real deadline of this Fake's own context is computed from now and
+	// realAt alone, so it matches exactly when it is the earliest. (An Advance
+	// between the two readings makes it differ: rd is then converted below,
+	// which is as good as the reading itself.)
+	if own, ok := f.ownDeadline(ctx); ok && rd.Equal(realAt.Add(own.Sub(now))) {
 		return own, true
 	}
-	return d, true
+	return now.Add(time.Until(rd)), true
 }
 
 // ownDeadline returns the deadline of the closest context in ctx's chain made
@@ -413,11 +421,15 @@ func (c *fakeContext) Value(key any) any {
 }
 
 // Deadline returns the deadline in real time, as the net and net/http
-// packages and context.WithTimeout read it: the real time now plus the fake
-// time left, in the past once that is used up. If parent's deadline is
+// packages and context.WithTimeout read it: the real time when the Fake's time
+// last changed plus the fake time left then, in the past once that is used
+// up. It only moves when the Fake's time does. If parent's deadline is
 // earlier, it returns that one.
 func (c *fakeContext) Deadline() (time.Time, bool) {
-	d := time.Now().Add(c.deadline.Sub(c.timer.f.Now()))
+	f := c.timer.f
+	f.mu.Lock()
+	d := f.realAt.Add(c.deadline.Sub(f.now))
+	f.mu.Unlock()
 	if pd, ok := c.Context.Deadline(); ok && pd.Before(d) {
 		return pd, true
 	}

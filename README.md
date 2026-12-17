@@ -275,15 +275,15 @@ func TestRetry_BacksOffExponentially(t *testing.T) {
 - `.Delay(d)` makes a stub slow. When the method's first parameter is a
   `context.Context`, the delay ends early with the context's error, like a
   well-behaved implementation, so timeouts are easy to test.
-- For code that can't run inside a bubble (real network I/O, other processes),
-  inject a `clock.Clock`: `clock.Real()` in production, `clock.NewFake(t, start)`
-  in tests, with `Advance`, `Set` and `BlockUntil`. Take context deadlines from it too,
-  with `c.WithTimeout(ctx, d)` instead of `context.WithTimeout(ctx, d)`, so they expire
-  on `Advance`. Such a context still reports its `Deadline()` in real time (the real now
-  plus the fake time left), as `net` and `net/http` expect, so real I/O under it works.
-  To compare a deadline with `c.Now()`, read it with `c.Deadline(ctx)`, which gives it in
-  the clock's time: compare `ctx.Deadline()` with `time.Now`, and `c.Deadline(ctx)` with
-  `c.Now()`.
+- For code that can't run inside a bubble (real network I/O, other processes), inject a
+  `clock.Clock`: `clock.Real()` in production, `clock.NewFake(t, start)` in tests, with
+  `Advance`, `Set` and `BlockUntil`. Take context deadlines from it too, with
+  `c.WithTimeout(ctx, d)` instead of `context.WithTimeout(ctx, d)`, so they expire on
+  `Advance`. Such a context still reports its `Deadline()` in real time (the real time
+  of the last `Advance` plus the fake time left), as `net` and `net/http` expect, so
+  real I/O under it works. To compare a deadline with `c.Now()`, read it with
+  `c.Deadline(ctx)`, which gives it in the clock's time: compare `ctx.Deadline()` with
+  `time.Now`, and `c.Deadline(ctx)` with `c.Now()`.
 
 See [`examples/backoff`](examples/backoff) for retries, timeouts, dates and an expiring cache.
 

@@ -776,3 +776,32 @@ func TestClockDeadlineForBudgets(t *testing.T) {
 		t.Error("Real().Deadline of a context without a deadline: ok")
 	}
 }
+
+// TestFakeDeadlineExactAfterRealDelay has real time pass between creating a
+// Fake context and reading its deadline, as a GC pause or a slow machine does.
+func TestFakeDeadlineExactAfterRealDelay(t *testing.T) {
+	f := NewFake(t, start)
+	ctx, cancel := f.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	first, _ := ctx.Deadline()
+	time.Sleep(20 * time.Millisecond)
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(10 * time.Second)) {
+		t.Errorf("f.Deadline = %s, want exactly %s", d, start.Add(10*time.Second))
+	}
+	// ctx.Deadline() doesn't move until the Fake's time does, as any context's.
+	if d, _ := ctx.Deadline(); !d.Equal(first) {
+		t.Errorf("ctx.Deadline moved from %s to %s without an Advance", first, d)
+	}
+	f.Advance(4 * time.Second)
+	if d, _ := ctx.Deadline(); d.Equal(first) || !near(d, time.Now().Add(6*time.Second)) {
+		t.Errorf("after Advance(4s): ctx.Deadline = %s, want 6s from the real now", d)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if d, _ := f.Deadline(ctx); !d.Equal(start.Add(10 * time.Second)) {
+		t.Errorf("after Advance: f.Deadline = %s, want exactly %s", d, start.Add(10*time.Second))
+	}
+	// Exact at the boundary: 6s left.
+	if !budgetLeft(f, ctx, 6*time.Second) || budgetLeft(f, ctx, 6*time.Second+time.Nanosecond) {
+		t.Error("budget: want 6s to fit and 6s+1ns not to")
+	}
+}
