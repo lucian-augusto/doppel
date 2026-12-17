@@ -51,7 +51,7 @@ func TestRecordedArgumentsKeepTheirContents(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
 	data := Captor[[]byte]()
-	s.on(match.Equal("k"), data, match.Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("k"), data, match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	meta := map[string]string{"v": "1"}
@@ -66,7 +66,7 @@ func TestRecordedArgumentsKeepTheirContents(t *testing.T) {
 	if string(call.Data) != "first" || call.Meta["v"] != "1" {
 		t.Errorf("Calls: got %q %v, want first map[v:1]", call.Data, call.Meta)
 	}
-	s.verify(match.Equal("k"), match.Equal([]byte("first")), match.Equal(map[string]string{"v": "1"}))
+	s.verify(match.Eq("k"), match.Eq([]byte("first")), match.Eq(map[string]string{"v": "1"}))
 	ft.finish()
 	if errs := ft.errors(); len(errs) != 0 {
 		t.Errorf("unexpected failures: %v", errs)
@@ -76,8 +76,8 @@ func TestRecordedArgumentsKeepTheirContents(t *testing.T) {
 func TestFailureReportShowsArgumentsAsCalled(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
-	s.on(match.Equal("other"), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
-	s.on(match.Equal("k"), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("other"), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("k"), match.Any[[]byte](), match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	_ = s.Store("k", buf, nil)
@@ -137,7 +137,7 @@ func TestCallerChangingArgumentsIsNoRace(t *testing.T) {
 	ft := &fakeT{}
 	s := newStore(ft)
 	data := Captor[[]byte]()
-	s.on(match.Equal("k"), data, match.Any[map[string]string]()).Return(storeRets{})
+	s.on(match.Eq("k"), data, match.Any[map[string]string]()).Return(storeRets{})
 
 	buf := []byte("first")
 	meta := map[string]string{"v": "1"}
@@ -157,12 +157,12 @@ func TestCallerChangingArgumentsIsNoRace(t *testing.T) {
 		}
 	})
 	// Read the contents as tests do: through a captor, Calls, Verify with
-	// Equal, and a failing Verify, whose message lists the calls received.
+	// Eq, and a failing Verify, whose message lists the calls received.
 	for range 50 {
 		_ = string(data.Last())
 		_ = string(s.store.Calls()[0].Data)
-		s.verify(match.Equal("k"), match.Equal([]byte("first")), match.Equal(map[string]string{"v": "1"}))
-		s.verify(match.Equal("absent"), match.Any[[]byte](), match.Any[map[string]string]())
+		s.verify(match.Eq("k"), match.Eq([]byte("first")), match.Eq(map[string]string{"v": "1"}))
+		s.verify(match.Eq("absent"), match.Any[[]byte](), match.Any[map[string]string]())
 	}
 	ft.finish()
 	close(stop)

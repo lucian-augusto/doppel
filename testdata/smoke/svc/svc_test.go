@@ -23,9 +23,9 @@ func TestFetchWithInjectedMocks(t *testing.T) {
 
 	tr.When().RoundTripMatching(match.Any[*http.Request]()).
 		Return(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil)
-	repo.When().GetMatching(match.Any[context.Context](), match.Equal("u")).Return(41, true, nil)
+	repo.When().GetMatching(match.Any[context.Context](), match.Eq("u")).Return(41, true, nil)
 	saved := mock.Captor[int]()
-	repo.When().PutMatching(match.Any[context.Context](), match.Equal("u"), saved).Return(nil)
+	repo.When().PutMatching(match.Any[context.Context](), match.Eq("u"), saved).Return(nil)
 
 	n, err := c.Fetch(t.Context(), "u")
 	assert.NoError(t, err)
@@ -50,7 +50,7 @@ func TestEmbeddedAndOddSignatures(t *testing.T) {
 	b.When().Publish("t", []byte("a"), []byte("b")).Return(2, nil)
 	b.When().Publish("t").Return(0, nil)
 	ch := make(chan []byte)
-	b.When().SubscribeMatching(match.Any[context.Context](), match.Equal("t")).Return(ch, func() {}, nil)
+	b.When().SubscribeMatching(match.Any[context.Context](), match.Eq("t")).Return(ch, func() {}, nil)
 	b.When().OnErrorMatching(match.Any[func(error)]())
 	b.When().Ping().Times(2)
 	if n, _ := b.Publish("t", []byte("a"), []byte("b")); n != 2 {
@@ -71,7 +71,7 @@ func TestEmbeddedAndOddSignatures(t *testing.T) {
 func TestDelayUnderClock(t *testing.T) {
 	clock.Test(t, func(t *testing.T) {
 		repo := NewMockRepo[string, int](t)
-		repo.When().GetMatching(match.Any[context.Context](), match.Equal("slow")).Return(1, true, nil).Delay(time.Hour)
+		repo.When().GetMatching(match.Any[context.Context](), match.Eq("slow")).Return(1, true, nil).Delay(time.Hour)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		start := time.Now()

@@ -52,8 +52,8 @@ func TestVerifyOnMethodWithoutCalls(t *testing.T) {
 func TestMissingCallListsAtMostFiveCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft)
-	g.on(match.Equal("never"), match.Any[int]()).Once()
-	g.on(match.Equal("other"), match.Any[int]()).AnyTimes()
+	g.on(match.Eq("never"), match.Any[int]()).Once()
+	g.on(match.Eq("other"), match.Any[int]()).AnyTimes()
 	for i := range 7 {
 		_, _ = g.Greet("other", i)
 	}
@@ -68,7 +68,7 @@ func TestMissingCallListsAtMostFiveCalls(t *testing.T) {
 func TestLenientMockStillFailsOnTooManyCalls(t *testing.T) {
 	ft := &fakeT{}
 	g := newGreeter(ft, Lenient())
-	g.on(match.Equal("bob"), match.Any[int]()).Return(ret("hi", nil)).Once()
+	g.on(match.Eq("bob"), match.Any[int]()).Return(ret("hi", nil)).Once()
 	_, _ = g.Greet("bob", 1)
 	_, _ = g.Greet("bob", 2)
 	ft.finish()

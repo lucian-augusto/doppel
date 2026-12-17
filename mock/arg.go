@@ -20,10 +20,10 @@ type ArgMatcher interface {
 // For generated code: tests don't use it directly.
 func ArgOf[T any](m Matcher[T]) ArgMatcher { return typedArg[T]{m: m} }
 
-// Value is shorthand for ArgOf(match.Equal(v)): the argument must equal v.
+// Value is shorthand for ArgOf(match.Eq(v)): the argument must equal v.
 //
 // For generated code: tests don't use it directly.
-func Value[T any](v T) ArgMatcher { return ArgOf(match.Equal(v)) }
+func Value[T any](v T) ArgMatcher { return ArgOf(match.Eq(v)) }
 
 type typedArg[T any] struct{ m Matcher[T] }
 

@@ -73,7 +73,7 @@ func TestCheckout(t *testing.T) {
 	pay := NewMockPaymentGateway(t)
 
 	repo.When().Find("o-1").Return(Order{ID: "o-1", Total: 100}, nil)
-	pay.When().ChargeMatching(match.Equal("o-1"), match.Any[int]()).Return(nil)
+	pay.When().ChargeMatching(match.Eq("o-1"), match.Any[int]()).Return(nil)
 	saved := mock.Captor[Order]()
 	repo.When().SaveMatching(saved).Return(nil)
 
@@ -93,7 +93,7 @@ What changed:
   gomock and testify, arguments are `any`, so mistakes show up when the test runs.
 - **A method has two stub forms.** The exact form, `Find("o-1")`, takes values. The
   `Matching` form, `ChargeMatching(...)`, takes one matcher per argument. Once one
-  argument needs a matcher, all of them do, so values are wrapped in `match.Equal`.
+  argument needs a matcher, all of them do, so values are wrapped in `match.Eq`.
 - **Captors replace most predicate matchers.** Instead of checking the saved order inside
   a `Cond` or `MatchedBy` function, the test captures it and asserts on it with ordinary
   Go code, which gives better failure messages.
@@ -110,7 +110,7 @@ What changed:
 | Stub with values | `m.EXPECT().Find("o-1").Return(o, nil)` | `m.EXPECT().Find("o-1").Return(o, nil)` | `m.When().Find("o-1").Return(o, nil)` |
 | Any value | `gomock.Any()` | `mock.Anything` | `match.Any[T]()`, in the `Matching` form |
 | Custom condition | `gomock.Cond(fn)` | `mock.MatchedBy(fn)` | `match.That("desc", fn)` |
-| Built-in matchers | `gomock.Eq`, `gomock.Not`, `gomock.Nil`, `gomock.Len`... | `mock.AnythingOfType`... | package `match`: `Equal`, `Same`, `Not`, `HasPrefix`, `GreaterThan`, `Between`, `CloseTo`, `HasLength`, `Contains`, `ErrorIs`, `And`, `Or`... |
+| Built-in matchers | `gomock.Eq`, `gomock.Not`, `gomock.Nil`, `gomock.Len`... | `mock.AnythingOfType`... | package `match`: `Eq`, `Same`, `Not`, `HasPrefix`, `GreaterThan`, `Between`, `CloseTo`, `HasLength`, `Contains`, `ErrorIs`, `And`, `Or`... |
 | Answer from the arguments | `.DoAndReturn(fn)` | `.RunAndReturn(fn)` | `.Do(fn)`, typed |
 | Call counts | `.Times(n)`, `.AnyTimes()`, `.MinTimes(n)`, `.MaxTimes(n)` | `.Times(n)`, `.Once()`, `.Maybe()` | `.Times(n)`, `.Once()`, `.AnyTimes()` |
 | Check calls afterwards | not built in | `m.AssertCalled(t, "Save", o)` | `m.Verify().Save(o).Once()`, `.Never()`, `.AtLeast(n)`... |
@@ -168,7 +168,7 @@ value, which rarely matches the context the code under test derives. As with
 `gomock.Any()` and `mock.Anything`, you usually write "any context":
 
 ```go
-repo.When().FindMatching(match.Any[context.Context](), match.Equal("o-1")).Return(order, nil)
+repo.When().FindMatching(match.Any[context.Context](), match.Eq("o-1")).Return(order, nil)
 ```
 
 A shorter form is being discussed in
@@ -211,7 +211,7 @@ differences:
 | `require.NoError(t, err)` | `assert.NoError(t, err)` |
 | `assert.ErrorAs(t, err, &target)` | `target := assert.ErrorAs[*MyErr](t, err)` |
 | `assert.ElementsMatch(t, expected, actual)` | `assert.ElementsMatch(t, actual, expected)` |
-| `assert.PanicsWithValue(t, v, f)` | `assert.PanicsWith(t, f, match.Equal(v))` |
+| `assert.PanicsWithValue(t, v, f)` | `assert.PanicsWith(t, f, match.Eq(v))` |
 | `assert.Eventually(t, cond, waitFor, tick)` | `assert.Eventually(t, cond, timeout)`, checked every 10ms |
 | `assert.Never(t, cond, waitFor, tick)` | `assert.Never(t, cond, duration)` |
 | `assert.InDelta(t, expected, actual, delta)` | `assert.That(t, actual, match.CloseTo(expected, delta))` |
