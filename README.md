@@ -318,7 +318,7 @@ checkout_test.go:14: assert.Equal: values differ at 2 paths
 - Errors: `NoError`, `Error`, `ErrorIs`, `ErrorContains`, and `ErrorAs`, which returns
   the typed error. `Nil` and `NoError` explain an interface holding a nil pointer,
   which is not nil in Go.
-- Collections: `Len`, `Empty`, `NotEmpty`, `Contains`, `ContainsKey`, and
+- Collections: `HasLength`, `Empty`, `NotEmpty`, `Contains`, `ContainsKey`, and
   `ElementsMatch`, which ignores order and lists what's missing and what's unexpected.
 - Panics: `Panics`, which returns the panic's value, and `PanicsWith(t, f, matcher)`.
 - Background work: `Eventually(t, cond, timeout)` checks that a condition becomes true
