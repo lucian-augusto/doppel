@@ -26,7 +26,9 @@ go test -race ./...      # test
 ```
 
 CI runs the linters, `govulncheck` and the tests with `-race`: on Linux and Windows with the minimum and
-latest Go versions, and on macOS with the latest only, since macOS runners are scarce.
+latest Go versions. macOS runners are scarce, so `main` is also tested on macOS, with the latest Go,
+after every merge, but pull requests aren't. To test a branch on macOS before merging, when a change
+depends on the platform, run the workflow by hand: `gh workflow run ci.yml --ref <branch>`.
 Merging into `main` requires its final `ci` check, which passes only if every other job
 passed. Changes that only touch Markdown files or `LICENSE` skip the lint and test jobs,
 and `ci` still reports a result for them.
