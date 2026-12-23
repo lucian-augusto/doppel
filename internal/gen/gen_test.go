@@ -30,6 +30,10 @@ func TestCheckedInMocksAreUpToDate(t *testing.T) {
 		{Dir: "../gentest/clash"},
 		{Dir: "../../examples/checkout"},
 		{Dir: "../../examples/backoff"},
+		{Dir: "../../mock", Output: "example_mocks_test.go", Package: "mock_test", Interfaces: []string{
+			"github.com/lucian-augusto/doppel/examples/checkout.OrderRepo",
+			"github.com/lucian-augusto/doppel/examples/checkout.PaymentGateway",
+		}},
 	} {
 		t.Run(cfg.Dir+"/"+cfg.Output, func(t *testing.T) {
 			files, err := Generate(cfg)
@@ -975,8 +979,8 @@ func TestCheckCheckedInMocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 6 {
-		t.Errorf("got %d results, want 6: %+v", len(results), results)
+	if len(results) != 7 {
+		t.Errorf("got %d results, want 7: %+v", len(results), results)
 	}
 	for _, r := range results {
 		if r.Status != UpToDate {
