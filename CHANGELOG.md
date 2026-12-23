@@ -7,6 +7,11 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Added
+
+- **Examples on pkg.go.dev** for packages `match`, `assert` and `clock`. Those of `match`
+  run as tests; the others need a test's `t`, so they're compiled but not run.
+
 ### Removed
 
 - **`assert.Len`**, deprecated in v0.6.0. Use `assert.HasLength`: replace `assert.Len(`
