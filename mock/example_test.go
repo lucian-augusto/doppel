@@ -25,6 +25,9 @@ import (
 
 // A mock is strict: every call needs a stub, and every stub must be used.
 // Both are checked when the test ends.
+//
+// The examples test package checkout, from doppel's repository, with mocks
+// generated from its OrderRepo and PaymentGateway interfaces by doppel gen.
 func Example() {
 	TestCheckout := func(t *testing.T) {
 		repo := NewMockOrderRepo(t)
