@@ -12,6 +12,10 @@ versions may contain breaking changes; they will be listed here.
 - **Examples on pkg.go.dev** for packages `match`, `assert`, `clock` and `mock`. Those of
   `match` run as tests; the others are test code, compiled but not run. Those of `mock`
   test the repository's `examples/checkout` with mocks generated into `mock_test`.
+- **`match.DerivedFrom(ctx)`** and **`match.Context(t)`**: `Context` returns `t.Context()`
+  with a hidden marker, and `DerivedFrom` matches only contexts built from it. In a stub
+  or verification, it fails a test whose code passes `context.Background()` instead of
+  its caller's context, losing cancellation, deadline and values.
 - **`doppel gen -package name_test`** writes the mocks into the package's external test
   package, for tests written there, in `doppel_external_mocks_test.go` unless `-o` says
   otherwise; neither package's file is ever replaced by the other's. The mocks refer to

@@ -43,6 +43,15 @@
 // Failure messages show matchers as written, such as HasPrefix("order-").
 // Matcher is an alias of match.Matcher.
 //
+// For a context argument, match.Any accepts any context. To check that the
+// code passes on its caller's context, instead of starting again from
+// context.Background(), give it one from match.Context and match it with
+// DerivedFrom:
+//
+//	ctx := match.Context(t)
+//	svc.Load(ctx, "o-1")
+//	repo.Verify().GetMatching(match.DerivedFrom(ctx), match.Eq("o-1")).Once()
+//
 // A Captor matches any value and records the arguments of the calls it
 // answered:
 //
