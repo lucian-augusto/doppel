@@ -1,9 +1,13 @@
 package match_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"testing"
+	"time"
 
+	"github.com/lucian-augusto/doppel/assert"
 	"github.com/lucian-augusto/doppel/match"
 )
 
@@ -98,4 +102,25 @@ func ExampleMatcher() {
 	// Output:
 	// true false
 	// Not(in capitals)
+}
+
+// DerivedFrom checks that code passes on the context it was given, rather
+// than starting from context.Background(). With a mock, it goes in a stub or
+// a verification: repo.Verify().GetMatching(match.DerivedFrom(ctx), ...).
+// Unlike the others in this package, this example is test code, compiled but
+// not run, since match.Context needs a test's t.
+func ExampleDerivedFrom() {
+	TestLoadPassesTheContext := func(t *testing.T) {
+		var received context.Context // what a dependency of load would get
+		load := func(ctx context.Context) {
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			received = ctx
+		}
+
+		ctx := match.Context(t)
+		load(ctx)
+		assert.That(t, received, match.DerivedFrom(ctx))
+	}
+	_ = TestLoadPassesTheContext
 }

@@ -383,6 +383,9 @@ can't work.
   combined with `And`, `Or` and `Not`. `Eq` uses a type's `Equal` method where it has one,
   so two `time.Time` values for the same instant match. The string matchers also take
   string types of your own: `match.HasPrefix[OrderID]("o-")`.
+- **Context propagation**: with `ctx := match.Context(t)`, the matcher
+  `match.DerivedFrom(ctx)` accepts only contexts built from `ctx`, so a test fails when
+  the code passes `context.Background()` instead of its caller's context.
 - **Sequential and dynamic answers**: `Times`, `Once`, `AnyTimes`, `Do`.
 - **Argument captors**: `mock.Captor[T]()`.
 - **Verification after the fact**: `Verify().Save(...).Never()`, `Times`,
