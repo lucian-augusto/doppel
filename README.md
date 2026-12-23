@@ -12,7 +12,7 @@ doppel brings the conciseness of Mockito and JUnit to Go testing without giving 
 type safety: mocks are generated as thin typed wrappers around a single generic core,
 so wrong argument or return types are compile errors, not runtime surprises.
 
-> Status: [v0.6.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.6.0) is the latest release.
+> Status: [v0.7.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.7.0) is the latest release.
 > Until v1.0 the API may still change; breaking changes are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Generating mocks
@@ -470,6 +470,7 @@ has the full rules.
 8. ~~v0.4: assertions (`assert`), matchers in their own package (`match`)~~: [v0.4.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.4.0)
 9. ~~v0.5: cleanup towards v1.0, versioned generated code, `match.CloseTo`~~: [v0.5.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.5.0)
 10. ~~v0.6: `doppel check` and `doppel clean`, context deadlines on `clock.Clock`, API review~~: [v0.6.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.6.0)
+11. ~~v0.7: examples on pkg.go.dev, `doppel gen -package`, `match.DerivedFrom`~~: [v0.7.0](https://github.com/lucian-augusto/doppel/releases/tag/v0.7.0)
 
 What comes next is tracked in the [issues](https://github.com/lucian-augusto/doppel/issues).
 

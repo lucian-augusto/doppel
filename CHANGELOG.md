@@ -7,11 +7,16 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
+Requires Go 1.26 or newer. **Breaking:** `assert.Len`, deprecated in v0.6.0, is removed;
+use `assert.HasLength`.
+
 ### Added
 
-- **Examples on pkg.go.dev** for packages `match`, `assert`, `clock` and `mock`. Those of
-  `match` run as tests; the others are test code, compiled but not run. Those of `mock`
-  test the repository's `examples/checkout` with mocks generated into `mock_test`.
+- **Examples on pkg.go.dev** for packages `match`, `assert`, `clock` and `mock`. Most of
+  those of `match` run as tests; the others are test code, compiled but not run. Those of
+  `mock` test the repository's `examples/checkout` with mocks generated into `mock_test`.
 - **`match.DerivedFrom(ctx)`** and **`match.Context(t)`**: `Context` returns `t.Context()`
   with a hidden marker, and `DerivedFrom` matches only contexts built from it. In a stub
   or verification, it fails a test whose code passes `context.Background()` instead of
@@ -295,7 +300,8 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
-[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/lucian-augusto/doppel/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lucian-augusto/doppel/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lucian-augusto/doppel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lucian-augusto/doppel/compare/v0.3.0...v0.4.0
