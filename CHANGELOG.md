@@ -9,8 +9,9 @@ versions may contain breaking changes; they will be listed here.
 
 ### Added
 
-- **Examples on pkg.go.dev** for packages `match`, `assert` and `clock`. Those of `match`
-  run as tests; the others are test code, compiled but not run.
+- **Examples on pkg.go.dev** for packages `match`, `assert`, `clock` and `mock`. Those of
+  `match` run as tests; the others are test code, compiled but not run. Those of `mock`
+  test the repository's `examples/checkout` with mocks generated into `mock_test`.
 - **`doppel gen -package name_test`** writes the mocks into the package's external test
   package, for tests written there, in `doppel_external_mocks_test.go` unless `-o` says
   otherwise; neither package's file is ever replaced by the other's. The mocks refer to
