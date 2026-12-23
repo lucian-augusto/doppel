@@ -35,6 +35,9 @@ const (
 	Directive = "//doppel:mock"
 	// DefaultOutput is the file each package's mocks are written to.
 	DefaultOutput = "doppel_mocks_test.go"
+	// DefaultExternalOutput is the file mocks are written to when Package
+	// ends in _test, so that they don't replace the package's own mocks.
+	DefaultExternalOutput = "doppel_external_mocks_test.go"
 	// Header is the first line of every generated file. Go tools recognize
 	// it as marking generated code, and Generated looks for it. The next line
 	// records the command that wrote the file (see Recorded).
@@ -55,8 +58,15 @@ type Config struct {
 	// to name its mock MockOther. If empty, every interface whose doc comment
 	// contains the //doppel:mock directive is mocked.
 	Interfaces []string
-	// Output is the file name written in each package's directory.
+	// Output is the file name written in each package's directory (default
+	// DefaultOutput, or DefaultExternalOutput if Package ends in _test).
 	Output string
+	// Package is the package clause of the generated files: the name of the
+	// package itself (the default, when empty), or that name followed by
+	// _test, for the external test package, which refers to the package's
+	// types through an import. Mocks there can't use the package's unexported
+	// types.
+	Package string
 }
 
 // File is a generated file.
@@ -73,7 +83,7 @@ func Generate(cfg Config) ([]File, error) {
 		cfg.Patterns = []string{"."}
 	}
 	if cfg.Output == "" {
-		cfg.Output = DefaultOutput
+		cfg.Output = defaultOutput(cfg.Package)
 	}
 	if err := checkOutput(cfg.Output); err != nil {
 		return nil, err
@@ -111,6 +121,15 @@ func Generate(cfg Config) ([]File, error) {
 			foreign = append(foreign, sp)
 		}
 	}
+	var pkgErrs []error
+	for _, p := range pkgs {
+		if _, err := external(p, cfg.Package); err != nil {
+			pkgErrs = append(pkgErrs, err)
+		}
+	}
+	if len(pkgErrs) > 0 {
+		return nil, errors.Join(pkgErrs...)
+	}
 	var foreignTargets []target
 	if len(foreign) > 0 {
 		if len(pkgs) != 1 {
@@ -118,7 +137,8 @@ func Generate(cfg Config) ([]File, error) {
 				"to write their mocks into, but %s matches %d",
 				foreign[0].Arg, strings.Join(cfg.Patterns, " "), len(pkgs))
 		}
-		foreignTargets, err = loadForeign(cfg.Dir, pkgs[0], foreign)
+		ext, _ := external(pkgs[0], cfg.Package)
+		foreignTargets, err = loadForeign(cfg.Dir, pkgs[0], ext, foreign)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +183,9 @@ func Generate(cfg Config) ([]File, error) {
 				recorded = append(recorded, sp.Arg)
 			}
 		}
-		f, err := generatePackage(p, targets, cfg.Output, Command(Config{Interfaces: recorded, Output: cfg.Output}))
+		ext, _ := external(p, cfg.Package)
+		command := Command(Config{Interfaces: recorded, Output: cfg.Output, Package: cfg.Package})
+		f, err := generatePackage(p, targets, cfg.Output, ext, command)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -187,6 +209,28 @@ func Generate(cfg Config) ([]File, error) {
 			ErrNothingToMock, strings.Join(cfg.Patterns, " "), Directive)
 	}
 	return files, nil
+}
+
+// defaultOutput returns the default Output for Package pkg.
+func defaultOutput(pkg string) string {
+	if strings.HasSuffix(pkg, "_test") {
+		return DefaultExternalOutput
+	}
+	return DefaultOutput
+}
+
+// external reports whether name, given as Config.Package, is the name of p's
+// external test package. It fails unless name is empty, p's name or p's name
+// followed by _test.
+func external(p *packages.Package, name string) (bool, error) {
+	switch name {
+	case "", p.Name:
+		return false, nil
+	case p.Name + "_test":
+		return true, nil
+	}
+	return false, fmt.Errorf("-package %s: package %s is named %s, so its mocks can only be in package %s, "+
+		"or %s_test for its external tests", name, p.PkgPath, p.Name, p.Name, p.Name)
 }
 
 // Generated returns the files doppel generated in the directories of the
@@ -327,8 +371,9 @@ type target struct {
 }
 
 // loadForeign loads the packages of the interfaces named with a path and
-// checks they can be used from the package intoPkg.
-func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]target, error) {
+// checks they can be used from the package intoPkg, or from its external test
+// package if external.
+func loadForeign(dir string, intoPkg *packages.Package, external bool, specs []ifaceSpec) ([]target, error) {
 	into := intoPkg.PkgPath
 	var paths []string
 	for _, sp := range specs {
@@ -370,7 +415,7 @@ func loadForeign(dir string, intoPkg *packages.Package, specs []ifaceSpec) ([]ta
 		case !canImport(into, sp.Path):
 			errs = append(errs, fmt.Errorf("-i %s: %s is an internal package that %s can't import",
 				sp.Arg, sp.Path, into))
-		case imports(p, into):
+		case !external && imports(p, into): // an external test package may import what imports into
 			errs = append(errs, fmt.Errorf("-i %s: %s imports %s, so its mocks there would make an import cycle",
 				sp.Arg, sp.Path, into))
 		default:
@@ -948,20 +993,35 @@ type paramData struct {
 // Building the model
 
 type builder struct {
-	pkg     *types.Package
-	imports map[string]string // path -> alias
-	used    map[string]string // name -> import path, or declaredHere
+	pkg      *types.Package
+	external bool              // the code is written in pkg's external test package, which imports pkg
+	imports  map[string]string // path -> alias
+	used     map[string]string // name -> import path, or declaredHere
 }
 
 // declaredHere marks, in builder.used, a name the package itself declares.
 const declaredHere = "(declared in the package)"
 
-func generatePackage(p *packages.Package, targets []target, output, command string) (File, error) {
-	declared, registered, err := declaredNames(p, output)
+func generatePackage(p *packages.Package, targets []target, output string, external bool, command string) (
+	File, error,
+) {
+	dir := p.Dir
+	if dir == "" && len(p.GoFiles) > 0 {
+		dir = filepath.Dir(p.GoFiles[0])
+	}
+	file := filepath.Join(dir, output)
+	pkgName := p.Name
+	if external {
+		pkgName += "_test"
+	}
+	if err := checkReplaced(file, pkgName); err != nil {
+		return File{}, err
+	}
+	declared, registered, err := declaredNames(p, output, external)
 	if err != nil {
 		return File{}, err
 	}
-	b := &builder{pkg: p.Types, imports: map[string]string{}, used: map[string]string{}}
+	b := &builder{pkg: p.Types, external: external, imports: map[string]string{}, used: map[string]string{}}
 	for n := range declared {
 		b.used[n] = declaredHere
 	}
@@ -980,7 +1040,7 @@ func generatePackage(p *packages.Package, targets []target, output, command stri
 		Testing: importAs("testing", "testing"),
 	}
 
-	data := fileData{Package: p.Name, Pkg: pkg, Command: command}
+	data := fileData{Package: pkgName, Pkg: pkg, Command: command}
 	var errs []error // every interface that can't be mocked, reported together
 	for _, tg := range targets {
 		m, err := b.mock(tg)
@@ -1037,15 +1097,27 @@ func generatePackage(p *packages.Package, targets []target, output, command stri
 	if err != nil {
 		return File{}, fmt.Errorf("format generated code for %s: %w\n%s", p.PkgPath, err, buf.Bytes())
 	}
-	dir := p.Dir
-	if dir == "" && len(p.GoFiles) > 0 {
-		dir = filepath.Dir(p.GoFiles[0])
-	}
 	var mocks []string
 	for _, m := range data.Mocks {
 		mocks = append(mocks, m.Name)
 	}
-	return File{Path: filepath.Join(dir, output), Content: src, Mocks: mocks}, nil
+	return File{Path: file, Content: src, Mocks: mocks}, nil
+}
+
+// checkReplaced fails if path is a generated file of a package other than
+// pkg: the package and its external test package share a directory, and
+// replacing one's mocks with the other's would leave its tests without them.
+func checkReplaced(path, pkg string) error {
+	src, err := os.ReadFile(path)
+	if err != nil || !hasHeader(src) {
+		return nil // nothing to replace, or not a generated file: the go tool reports any clash
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
+	if err != nil || f.Name.Name == pkg {
+		return nil
+	}
+	return fmt.Errorf("%s holds the mocks of package %s; writing those of package %s there would replace them: "+
+		"choose another file with -o", path, f.Name.Name, pkg)
 }
 
 func (b *builder) mock(tg target) (mockData, error) {
@@ -1057,7 +1129,7 @@ func (b *builder) mock(tg target) (mockData, error) {
 		return mockData{}, fmt.Errorf("not found, or not a type")
 	case !ok:
 		return mockData{}, fmt.Errorf("not a type")
-	case foreign && !obj.Exported():
+	case (foreign || b.external) && !obj.Exported():
 		return mockData{}, fmt.Errorf("is unexported in package %s: it can't be used here", tg.pkg.Path())
 	}
 	if _, ok := obj.Type().(*types.Alias); ok {
@@ -1116,6 +1188,8 @@ func (b *builder) mock(tg target) (mockData, error) {
 	m.Self = m.Name + m.TArgs
 	if foreign {
 		m.Iface = tg.pkg.Path() + "." + name
+	}
+	if foreign || b.external {
 		m.Ref = b.qualifier(tg.pkg) + "." + name
 	}
 
@@ -1229,8 +1303,10 @@ func (b *builder) unusable(t types.Type, seen map[types.Type]bool) string {
 	}
 	seen[t] = true
 	here := b.pkg.Path()
+	// outside reports whether p's unexported names can't be used here.
+	outside := func(p *types.Package) bool { return p != nil && (p.Path() != here || b.external) }
 	named := func(obj *types.TypeName, args *types.TypeList) string {
-		if p := obj.Pkg(); p != nil && p.Path() != here {
+		if p := obj.Pkg(); outside(p) {
 			switch {
 			case !obj.Exported():
 				return fmt.Sprintf("uses %s.%s, which is unexported", p.Path(), obj.Name())
@@ -1273,7 +1349,7 @@ func (b *builder) unusable(t types.Type, seen map[types.Type]bool) string {
 		}
 	case *types.Struct:
 		for f := range t.Fields() {
-			if !f.Exported() && f.Pkg() != nil && f.Pkg().Path() != here {
+			if !f.Exported() && outside(f.Pkg()) {
 				return fmt.Sprintf("uses a struct with field %s, unexported in %s", f.Name(), f.Pkg().Path())
 			}
 			if why := b.unusable(f.Type(), seen); why != "" {
@@ -1287,7 +1363,7 @@ func (b *builder) unusable(t types.Type, seen map[types.Type]bool) string {
 			}
 		}
 		for fn := range t.Methods() {
-			if !fn.Exported() && fn.Pkg() != nil && fn.Pkg().Path() != here {
+			if !fn.Exported() && outside(fn.Pkg()) {
 				return fmt.Sprintf("uses an interface with method %s, unexported in %s", fn.Name(), fn.Pkg().Path())
 			}
 			if why := b.unusable(fn.Type(), seen); why != "" {
@@ -1349,7 +1425,7 @@ func (b *builder) typeString(t types.Type) string {
 }
 
 func (b *builder) qualifier(p *types.Package) string {
-	if p.Path() == b.pkg.Path() { // by path: other packages' types are loaded separately
+	if p.Path() == b.pkg.Path() && !b.external { // by path: other packages' types are loaded separately
 		return ""
 	}
 	if alias, ok := b.imports[p.Path()]; ok { // including mock, time and testing
@@ -1381,7 +1457,7 @@ var templateLocals = map[string]bool{
 func (b *builder) checkTypeParams(p *packages.Package, mocks []mockData) error {
 	for _, m := range mocks {
 		typeNames := generatedNames(m)
-		if !m.Foreign {
+		if !m.Foreign && !b.external {
 			typeNames = append(typeNames, m.Iface)
 		}
 		for _, tp := range m.TNames {
@@ -1463,11 +1539,20 @@ const generatedMark = " (generated)"
 // the file declaring each. It includes those declared in p's _test.go files
 // (other than output), which share the generated file's scope, and in files
 // the current build leaves out but others include: neither is part of p's
-// type information.
-func declaredNames(p *packages.Package, output string) (map[string]string, map[string]string, error) {
+// type information. If external, they are the names of p's external test
+// package instead, declared in its _test.go files. The registrations are
+// those of the generated files of both packages, which share a test binary.
+func declaredNames(p *packages.Package, output string, external bool) (map[string]string, map[string]string, error) {
 	names := map[string]string{}
 	regs := map[string]string{} // interface (path.Name) -> "MockX in file", from other generated files
+	scope := p.Name
+	if external {
+		scope += "_test"
+	}
 	for _, n := range p.Types.Scope().Names() {
+		if external {
+			break
+		}
 		names[n] = "package " + p.Name
 		if src := sourceFile(p, p.Types.Scope().Lookup(n).Pos()); src != "" {
 			names[n] = filepath.Base(src) // cgo.go, not the build cache's copy of it
@@ -1496,15 +1581,18 @@ func declaredNames(p *packages.Package, output string) (map[string]string, map[s
 			continue
 		}
 		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.SkipObjectResolution)
-		if err != nil || f.Name.Name != p.Name || needsIgnoreTag(f) {
-			continue // broken, another package (an external test or a helper script), or never built
+		test := strings.HasSuffix(name, "_test.go")
+		if err != nil || needsIgnoreTag(f) || (f.Name.Name != p.Name && (!test || f.Name.Name != p.Name+"_test")) {
+			continue // broken, never built, or another package (such as a helper script)
 		}
 		where := filepath.Base(name)
 		if ast.IsGenerated(f) {
 			where += generatedMark
 			addRegistrations(regs, f, p.PkgPath, filepath.Base(name))
 		}
-		addTopLevelNames(names, f, where)
+		if f.Name.Name == scope && (test || !external) {
+			addTopLevelNames(names, f, where)
+		}
 	}
 	return names, regs, nil
 }

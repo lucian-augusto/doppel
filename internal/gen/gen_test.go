@@ -26,6 +26,7 @@ func TestCheckedInMocksAreUpToDate(t *testing.T) {
 			"io.Writer=IOWriter",
 			"github.com/lucian-augusto/doppel/internal/gentest/other.Source",
 		}},
+		{Dir: "../gentest", Package: "gentest_test", Interfaces: []string{"Store", "Box"}},
 		{Dir: "../gentest/clash"},
 		{Dir: "../../examples/checkout"},
 		{Dir: "../../examples/backoff"},
@@ -775,6 +776,87 @@ func TestInterfaceRegisteredInAnotherFile(t *testing.T) {
 	}
 }
 
+const externalPkg = "github.com/lucian-augusto/doppel/internal/gen/testdata/external"
+
+// With Package set to the external test package's name, the mocks are
+// written there and refer to the package's types through an import.
+func TestExternalTestPackage(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/external", Package: "external_test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(files[0].Content)
+	for _, want := range []string{
+		"\n// doppel gen -package external_test\n",
+		"\npackage external_test\n",
+		"\texternal_ \"" + externalPkg + "\"\n", // x_test.go declares external
+		"// MockRepo is a strict mock of external_.Repo.",
+		"var _ external_.Repo = (*MockRepo)(nil)",
+		"Id external_.ID\n",
+		"R0 external_.Order\n",
+		"mock.Register[external_.Repo](NewMockRepo)",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("generated file doesn't contain %q:\n%s", want, src)
+		}
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "", src, 0); err != nil {
+		t.Error(err)
+	}
+
+	// Names of package external don't count, wherever they are declared.
+	if _, err := Generate(
+		Config{Dir: "testdata/external", Package: "external_test", Interfaces: []string{"Taken"}},
+	); err != nil {
+		t.Errorf("-i Taken: %v", err)
+	}
+	// The package's own name is the default.
+	files, err = Generate(Config{Dir: "testdata/external", Package: "external", Interfaces: []string{"UsesHidden"}})
+	if err != nil || !strings.Contains(string(files[0].Content), "\npackage external\n") {
+		t.Errorf("-package external: %v", err)
+	}
+}
+
+func TestExternalTestPackageRefused(t *testing.T) {
+	tests := []struct {
+		name, dir, pkg string
+		ifaces         []string
+		want           string
+	}{
+		{"another package", "testdata/external", "other", nil, "-package other: package " + externalPkg +
+			" is named external, so its mocks can only be in package external, or external_test"},
+		{"name declared there", "testdata/external", "external_test", []string{"Clash"},
+			"its mock's name MockClash is already declared in x_test.go"},
+		{"unexported type", "testdata/external", "external_test", []string{"UsesHidden"},
+			"method Do uses " + externalPkg + ".hidden, which is unexported, so it cannot be implemented here"},
+		{"unexported interface", "testdata/external", "external_test", []string{"unexported"},
+			"unexported: is unexported in package " + externalPkg},
+		{"registered by the package's tests", "testdata/registered", "registered_test", []string{"Repo=Other"},
+			"already mocked for injection by MockRepo in old_mocks_test.go"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Generate(Config{Dir: tt.dir, Package: tt.pkg, Interfaces: tt.ifaces})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// An external test package may import a package that imports the package it
+// tests, so another package's interface can be mocked there without a cycle.
+func TestForeignInterfacesInExternalTestPackage(t *testing.T) {
+	files, err := Generate(Config{Dir: "testdata/foreign/target", Package: "target_test",
+		Interfaces: []string{"github.com/lucian-augusto/doppel/internal/gen/testdata/foreign/cyclelib.Iface"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src := string(files[0].Content); !strings.Contains(src, "W target.Writer\n") {
+		t.Errorf("target.Writer isn't qualified:\n%s", src)
+	}
+}
+
 // Foreign mocks are written into one package: with several, it's unclear
 // which.
 func TestForeignInterfacesNeedOnePackage(t *testing.T) {
@@ -806,8 +888,8 @@ func TestGeneratedFindsEveryGeneratedFile(t *testing.T) {
 			t.Errorf("%s doesn't start with Header", f) // the template and Header agree
 		}
 	}
-	want := []string{"gentest/clash/doppel_mocks_test.go", "gentest/doppel_foreign_mocks_test.go",
-		"gentest/doppel_mocks_test.go"}
+	want := []string{"gentest/clash/doppel_mocks_test.go", "gentest/doppel_external_mocks_test.go",
+		"gentest/doppel_foreign_mocks_test.go", "gentest/doppel_mocks_test.go"}
 	if !slices.Equal(names, want) {
 		t.Errorf("Generated = %q, want %q", names, want)
 	}
@@ -838,6 +920,11 @@ func TestCommandRoundTrip(t *testing.T) {
 		{Config{Interfaces: []string{" Repo", "", "io.Writer=IOWriter "}}, "doppel gen -i Repo,io.Writer=IOWriter"},
 		{Config{Output: "my mocks_test.go"}, `doppel gen -o "my mocks_test.go"`},
 		{Config{Output: `a"é_test.go`}, `doppel gen -o "a\"é_test.go"`},
+		{Config{Interfaces: []string{"Repo"}, Output: "m_test.go", Package: "p_test"},
+			"doppel gen -i Repo -o m_test.go -package p_test"},
+		{Config{Output: DefaultExternalOutput, Package: "p_test"}, "doppel gen -package p_test"},
+		{Config{Output: DefaultOutput, Package: "p_test"}, "doppel gen -o doppel_mocks_test.go -package p_test"},
+		{Config{Output: DefaultExternalOutput, Package: "p"}, "doppel gen -o doppel_external_mocks_test.go -package p"},
 	} {
 		got := Command(tc.cfg)
 		if got != tc.want {
@@ -847,6 +934,20 @@ func TestCommandRoundTrip(t *testing.T) {
 		cfg, ok, err := Recorded([]byte(src))
 		if err != nil || !ok || Command(cfg) != got {
 			t.Errorf("Recorded(%q) = %+v, %v, %v; want the same command back", src, cfg, ok, err)
+		}
+	}
+}
+
+// Recorded gives the output file the command used, recorded or not.
+func TestRecordedOutput(t *testing.T) {
+	for line, want := range map[string]string{
+		"// doppel gen":                         DefaultOutput,
+		"// doppel gen -package p_test":         DefaultExternalOutput,
+		"// doppel gen -o m_test.go -package p": "m_test.go",
+	} {
+		cfg, ok, err := Recorded([]byte(Header + "\n" + line + "\n"))
+		if err != nil || !ok || cfg.Output != want {
+			t.Errorf("Recorded(%q) = %+v, %v, %v; want Output %s", line, cfg, ok, err, want)
 		}
 	}
 }
@@ -874,8 +975,8 @@ func TestCheckCheckedInMocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 5 {
-		t.Errorf("got %d results, want 5: %+v", len(results), results)
+	if len(results) != 6 {
+		t.Errorf("got %d results, want 6: %+v", len(results), results)
 	}
 	for _, r := range results {
 		if r.Status != UpToDate {

@@ -18,7 +18,8 @@ import (
 var ErrNothingToMock = errors.New("no interfaces to mock")
 
 // Command returns cfg as a doppel gen command, as recorded on the line after
-// Header: doppel gen followed by -i and -o when they aren't the defaults.
+// Header: doppel gen followed by -i, -o and -package when they aren't the
+// defaults. The default -o depends on -package (see Config.Output).
 // Patterns and Dir are left out. Generate records, in each package's file,
 // the command that generates that file in the package's directory: its -i
 // lists only the names found in that package.
@@ -27,8 +28,11 @@ func Command(cfg Config) string {
 	if names := interfaceNames(cfg.Interfaces); len(names) > 0 {
 		cmd += " -i " + quoteArg(strings.Join(names, ","))
 	}
-	if cfg.Output != "" && cfg.Output != DefaultOutput {
+	if cfg.Output != "" && cfg.Output != defaultOutput(cfg.Package) {
 		cmd += " -o " + quoteArg(cfg.Output)
+	}
+	if cfg.Package != "" {
+		cmd += " -package " + quoteArg(cfg.Package)
 	}
 	return cmd
 }
@@ -53,8 +57,9 @@ func quoteArg(s string) string {
 }
 
 // Recorded returns the configuration recorded in a generated file: its
-// Interfaces and Output, for the package in the file's directory. ok is false
-// if src doesn't record one, as in files from doppel v0.5.0 and earlier.
+// Interfaces, Output and Package, for the package in the file's directory.
+// ok is false if src doesn't record one, as in files from doppel v0.5.0 and
+// earlier.
 func Recorded(src []byte) (cfg Config, ok bool, err error) {
 	lines := strings.Split(string(src), "\n")
 	i := slices.IndexFunc(lines, func(l string) bool { return strings.TrimRight(l, "\r") == Header })
@@ -69,7 +74,6 @@ func Recorded(src []byte) (cfg Config, ok bool, err error) {
 	if err != nil {
 		return Config{}, false, err
 	}
-	cfg = Config{Output: DefaultOutput}
 	for len(args) > 0 {
 		if len(args) == 1 {
 			return Config{}, false, fmt.Errorf("recorded command: %s needs a value", args[0])
@@ -79,10 +83,15 @@ func Recorded(src []byte) (cfg Config, ok bool, err error) {
 			cfg.Interfaces = interfaceNames(strings.Split(args[1], ","))
 		case "-o":
 			cfg.Output = args[1]
+		case "-package":
+			cfg.Package = args[1]
 		default:
 			return Config{}, false, fmt.Errorf("recorded command: unknown flag %s", args[0])
 		}
 		args = args[2:]
+	}
+	if cfg.Output == "" {
+		cfg.Output = defaultOutput(cfg.Package)
 	}
 	return cfg, true, nil
 }

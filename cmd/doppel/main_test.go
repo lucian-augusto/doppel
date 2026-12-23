@@ -79,6 +79,51 @@ func TestGenWithInterfaceNamesAndOutputFile(t *testing.T) {
 	}
 }
 
+// -package svc_test writes the mocks into the external test package, in a
+// file of its own, so the package's own mocks stay; check regenerates each
+// file in its package, as the file records.
+func TestGenIntoExternalTestPackage(t *testing.T) {
+	dir := module(t)
+
+	if code, _, errOut := runCLI("gen"); code != 0 {
+		t.Fatalf("gen: code %d, stderr %q", code, errOut)
+	}
+	code, out, errOut := runCLI("gen", "-package", "svc_test", "-i", "Store") // Greeter is registered in svc
+	if code != 0 || out != "doppel: wrote doppel_external_mocks_test.go (MockStore)\n" {
+		t.Fatalf("gen -package svc_test: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	for file, want := range map[string]string{
+		"doppel_mocks_test.go":          "\npackage svc\n",
+		"doppel_external_mocks_test.go": "\npackage svc_test\n",
+	} {
+		src, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil || !strings.Contains(string(src), want) {
+			t.Errorf("%s: %v, want it to contain %q:\n%s", file, err, want, src)
+		}
+	}
+	code, out, errOut = runCLI("check")
+	if code != 0 || out != "doppel: doppel_external_mocks_test.go is up to date (MockStore)\n"+
+		"doppel: doppel_mocks_test.go is up to date (MockGreeter)\n" {
+		t.Errorf("check: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	// Naming the other package's file with -o doesn't replace it, either way.
+	for _, args := range [][]string{
+		{"gen", "-package", "svc_test", "-i", "Store", "-o", "doppel_mocks_test.go"},
+		{"gen", "-i", "Store", "-o", "doppel_external_mocks_test.go"},
+	} {
+		code, _, errOut = runCLI(args...)
+		if code != 1 || !strings.Contains(errOut, "would replace them: choose another file with -o") {
+			t.Errorf("%q: code %d, stderr %q", args, code, errOut)
+		}
+	}
+
+	code, _, errOut = runCLI("gen", "-package", "other")
+	if code != 1 || !strings.Contains(errOut, "doppel: -package other: package example.com/tmp is named svc") {
+		t.Errorf("gen -package other: code %d, stderr %q", code, errOut)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"generate"}, {"gen", "-unknown"}, {"clean", "-unknown"}, {"check", "-unknown"},

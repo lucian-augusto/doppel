@@ -142,6 +142,25 @@ checkout.go:52: doppel: unexpected call to MockOrderRepo.Find("o-2")
             arg 0 (orderID): actual "o-2", expected "o-1"
 ```
 
+### Mocks for external test packages
+
+Tests in an external test package (`package checkout_test`) can't use mocks generated
+into `package checkout`. Generate theirs with `-package`:
+
+```go
+//go:generate go tool doppel gen -package checkout_test
+```
+
+They go to `doppel_external_mocks_test.go` unless `-o` says otherwise, next to the
+package's own `doppel_mocks_test.go`; neither file is ever replaced by the other's.
+
+The mocks refer to your package's types through an import (`checkout.OrderRepo`), so
+interfaces that are unexported, or whose methods use unexported types, are refused.
+`-package` takes your package's name (the default) or that name followed by `_test`.
+A test binary holds both packages' test files, and each registers its mocks for
+`mock.Inject`, so an interface can be mocked in only one of them; generic interfaces,
+which aren't registered, are the exception.
+
 ### Keeping mocks up to date
 
 Generated mocks are ordinary files in your repository, like gomock's and mockery's:

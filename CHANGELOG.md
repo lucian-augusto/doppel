@@ -11,6 +11,13 @@ versions may contain breaking changes; they will be listed here.
 
 - **Examples on pkg.go.dev** for packages `match`, `assert` and `clock`. Those of `match`
   run as tests; the others are test code, compiled but not run.
+- **`doppel gen -package name_test`** writes the mocks into the package's external test
+  package, for tests written there, in `doppel_external_mocks_test.go` unless `-o` says
+  otherwise; neither package's file is ever replaced by the other's. The mocks refer to
+  the package's types through an import, so interfaces using unexported types are
+  refused. The two packages share a test binary, so an interface is mocked for injection
+  in one of them only. The generated file records the flag, and `doppel check`
+  regenerates the file with it.
 
 ### Removed
 
