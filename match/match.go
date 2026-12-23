@@ -35,6 +35,7 @@ package match
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -42,6 +43,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"testing"
 
 	"github.com/lucian-augusto/doppel/internal/value"
 )
@@ -240,6 +242,52 @@ func Contains[E any](elem E) Matcher[[]E] {
 // itself, or an error wrapping it.
 func ErrorIs(target error) Matcher[error] {
 	return described(func(err error) bool { return errors.Is(err, target) }, "ErrorIs", target)
+}
+
+// ---------------------------------------------------------------------------
+// Contexts
+
+// Context returns t.Context() carrying a hidden marker, for DerivedFrom. Pass
+// it to the code under test, and check with DerivedFrom that the contexts the
+// code passes on are built from it, not from context.Background():
+//
+//	ctx := match.Context(t)
+//	svc.Load(ctx, "o-1")
+//	repo.Verify().GetMatching(match.DerivedFrom(ctx), match.Eq("o-1")).Once()
+func Context(t testing.TB) context.Context {
+	return context.WithValue(t.Context(), contextKey{}, &contextMarker{test: t.Name()})
+}
+
+type contextKey struct{}
+
+// contextMarker is the value Context hides in its context: each call makes
+// a new one, compared by address.
+type contextMarker struct{ test string }
+
+// DerivedFrom matches contexts built from ctx, which must come from Context
+// or be built from one: ctx itself, and every context derived from it with
+// WithCancel, WithTimeout, WithDeadline, WithValue and the like, however
+// deep. It rejects context.Background(), context.TODO() and contexts built
+// from them, or from another call of Context. Code that drops its caller's
+// context, losing its cancellation, deadline and values, fails it.
+//
+// It recognises a derived context by the marker Context hid in it, which
+// every derived context keeps. So it matches every context built from the
+// same call of Context, ctx's siblings included, and it can't tell
+// context.WithoutCancel(ctx) apart: that keeps ctx's values but drops its
+// cancellation. DerivedFrom panics if ctx doesn't come from Context.
+func DerivedFrom(ctx context.Context) Matcher[context.Context] {
+	var marker *contextMarker
+	if ctx != nil {
+		marker, _ = ctx.Value(contextKey{}).(*contextMarker)
+	}
+	if marker == nil {
+		panic("doppel: DerivedFrom: the context doesn't come from match.Context: create it with match.Context(t)")
+	}
+	return describedMatcher[context.Context]{
+		desc: fmt.Sprintf("DerivedFrom(match.Context of %s)", marker.test),
+		pred: func(c context.Context) bool { return c != nil && c.Value(contextKey{}) == any(marker) },
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 package match
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -163,6 +164,26 @@ func TestErrorIs(t *testing.T) {
 		[]error{nil, errors.New("not found")}) // equal text is not the same error
 }
 
+type ctxKey struct{}
+
+func TestDerivedFrom(t *testing.T) {
+	ctx := Context(t)
+	timeout, cancel := context.WithTimeout(context.WithValue(ctx, ctxKey{}, 1), time.Minute)
+	defer cancel()
+	sibling := context.WithValue(ctx, ctxKey{}, 2)
+	check(t, DerivedFrom(ctx), "DerivedFrom(match.Context of TestDerivedFrom)",
+		[]context.Context{ctx, timeout, sibling, context.WithoutCancel(ctx)}, // WithoutCancel: a documented limit
+		[]context.Context{nil, context.Background(), context.TODO(), t.Context(), Context(t),
+			context.WithValue(context.Background(), ctxKey{}, ctx)}) // holding ctx as a value isn't deriving from it
+	// Built from a derived context, it matches the same contexts.
+	check(t, DerivedFrom(timeout), "DerivedFrom(match.Context of TestDerivedFrom)",
+		[]context.Context{ctx, sibling}, []context.Context{context.Background()})
+	t.Run("sub", func(t *testing.T) {
+		check(t, DerivedFrom(Context(t)), "DerivedFrom(match.Context of TestDerivedFrom/sub)", nil,
+			[]context.Context{ctx})
+	})
+}
+
 func TestAndOr(t *testing.T) {
 	check(t, And(HasPrefix("o-"), Not(HasSuffix("-0"))), `And(HasPrefix("o-"), Not(HasSuffix("-0")))`,
 		[]string{"o-1"}, []string{"o-0", "x-1"})
@@ -181,6 +202,10 @@ func TestMatcherMisusePanics(t *testing.T) {
 		{"CloseTo negative delta", func() { CloseTo(1.0, -0.1) }, "doppel: CloseTo(1, -0.1): delta must be 0 or more"},
 		{"CloseTo NaN delta", func() { CloseTo(1.0, math.NaN()) }, "doppel: CloseTo(1, NaN): delta must be 0 or more"},
 		{"HasLength of int", func() { HasLength[int](1) }, "doppel: HasLength[int]: int has no length"},
+		{"DerivedFrom another context", func() { DerivedFrom(t.Context()) },
+			"doppel: DerivedFrom: the context doesn't come from match.Context: create it with match.Context(t)"},
+		{"DerivedFrom nil", func() { var none context.Context; DerivedFrom(none) },
+			"doppel: DerivedFrom: the context doesn't come from"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

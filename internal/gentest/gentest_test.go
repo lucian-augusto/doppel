@@ -460,6 +460,29 @@ func TestForeignInterfaceMocks(t *testing.T) {
 	})
 }
 
+// DerivedFrom works as an argument matcher: a call with a context built from
+// the test's passes, and one with a fresh context is unexpected.
+func TestDerivedFromThroughAMock(t *testing.T) {
+	ctx := match.Context(t)
+	w := NewMockWeird(t)
+	w.When().PingMatching(match.DerivedFrom(ctx)).Return(nil)
+	callCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := Weird(w).Ping(callCtx); err != nil {
+		t.Fatal(err)
+	}
+	w.Verify().PingMatching(match.DerivedFrom(ctx)).Once()
+
+	ct := &cleanupT{TB: t}
+	dropped := NewMockWeird(ct)
+	dropped.When().PingMatching(match.DerivedFrom(ctx)).Return(nil).AnyTimes()
+	_ = Weird(dropped).Ping(context.Background())
+	want := "expected DerivedFrom(match.Context of TestDerivedFromThroughAMock)"
+	if len(ct.errors) != 1 || !strings.Contains(ct.errors[0], want) {
+		t.Errorf("errors = %q, want an unexpected call, with %q", ct.errors, want)
+	}
+}
+
 // cleanupT records failures and keeps cleanups for the test to run.
 type cleanupT struct {
 	testing.TB
