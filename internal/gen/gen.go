@@ -35,6 +35,9 @@ const (
 	Directive = "//doppel:mock"
 	// DefaultOutput is the file each package's mocks are written to.
 	DefaultOutput = "doppel_mocks_test.go"
+	// DefaultExternalOutput is the file mocks are written to when Package
+	// ends in _test, so that they don't replace the package's own mocks.
+	DefaultExternalOutput = "doppel_external_mocks_test.go"
 	// Header is the first line of every generated file. Go tools recognize
 	// it as marking generated code, and Generated looks for it. The next line
 	// records the command that wrote the file (see Recorded).
@@ -55,7 +58,8 @@ type Config struct {
 	// to name its mock MockOther. If empty, every interface whose doc comment
 	// contains the //doppel:mock directive is mocked.
 	Interfaces []string
-	// Output is the file name written in each package's directory.
+	// Output is the file name written in each package's directory (default
+	// DefaultOutput, or DefaultExternalOutput if Package ends in _test).
 	Output string
 	// Package is the package clause of the generated files: the name of the
 	// package itself (the default, when empty), or that name followed by
@@ -79,7 +83,7 @@ func Generate(cfg Config) ([]File, error) {
 		cfg.Patterns = []string{"."}
 	}
 	if cfg.Output == "" {
-		cfg.Output = DefaultOutput
+		cfg.Output = defaultOutput(cfg.Package)
 	}
 	if err := checkOutput(cfg.Output); err != nil {
 		return nil, err
@@ -205,6 +209,14 @@ func Generate(cfg Config) ([]File, error) {
 			ErrNothingToMock, strings.Join(cfg.Patterns, " "), Directive)
 	}
 	return files, nil
+}
+
+// defaultOutput returns the default Output for Package pkg.
+func defaultOutput(pkg string) string {
+	if strings.HasSuffix(pkg, "_test") {
+		return DefaultExternalOutput
+	}
+	return DefaultOutput
 }
 
 // external reports whether name, given as Config.Package, is the name of p's
@@ -993,6 +1005,18 @@ const declaredHere = "(declared in the package)"
 func generatePackage(p *packages.Package, targets []target, output string, external bool, command string) (
 	File, error,
 ) {
+	dir := p.Dir
+	if dir == "" && len(p.GoFiles) > 0 {
+		dir = filepath.Dir(p.GoFiles[0])
+	}
+	file := filepath.Join(dir, output)
+	pkgName := p.Name
+	if external {
+		pkgName += "_test"
+	}
+	if err := checkReplaced(file, pkgName); err != nil {
+		return File{}, err
+	}
 	declared, registered, err := declaredNames(p, output, external)
 	if err != nil {
 		return File{}, err
@@ -1016,10 +1040,7 @@ func generatePackage(p *packages.Package, targets []target, output string, exter
 		Testing: importAs("testing", "testing"),
 	}
 
-	data := fileData{Package: p.Name, Pkg: pkg, Command: command}
-	if external {
-		data.Package += "_test"
-	}
+	data := fileData{Package: pkgName, Pkg: pkg, Command: command}
 	var errs []error // every interface that can't be mocked, reported together
 	for _, tg := range targets {
 		m, err := b.mock(tg)
@@ -1076,15 +1097,27 @@ func generatePackage(p *packages.Package, targets []target, output string, exter
 	if err != nil {
 		return File{}, fmt.Errorf("format generated code for %s: %w\n%s", p.PkgPath, err, buf.Bytes())
 	}
-	dir := p.Dir
-	if dir == "" && len(p.GoFiles) > 0 {
-		dir = filepath.Dir(p.GoFiles[0])
-	}
 	var mocks []string
 	for _, m := range data.Mocks {
 		mocks = append(mocks, m.Name)
 	}
-	return File{Path: filepath.Join(dir, output), Content: src, Mocks: mocks}, nil
+	return File{Path: file, Content: src, Mocks: mocks}, nil
+}
+
+// checkReplaced fails if path is a generated file of a package other than
+// pkg: the package and its external test package share a directory, and
+// replacing one's mocks with the other's would leave its tests without them.
+func checkReplaced(path, pkg string) error {
+	src, err := os.ReadFile(path)
+	if err != nil || !hasHeader(src) {
+		return nil // nothing to replace, or not a generated file: the go tool reports any clash
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.PackageClauseOnly)
+	if err != nil || f.Name.Name == pkg {
+		return nil
+	}
+	return fmt.Errorf("%s holds the mocks of package %s; writing those of package %s there would replace them: "+
+		"choose another file with -o", path, f.Name.Name, pkg)
 }
 
 func (b *builder) mock(tg target) (mockData, error) {

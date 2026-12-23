@@ -148,8 +148,11 @@ Tests in an external test package (`package checkout_test`) can't use mocks gene
 into `package checkout`. Generate theirs with `-package`:
 
 ```go
-//go:generate go tool doppel gen -package checkout_test -o doppel_external_mocks_test.go
+//go:generate go tool doppel gen -package checkout_test
 ```
+
+They go to `doppel_external_mocks_test.go` unless `-o` says otherwise, next to the
+package's own `doppel_mocks_test.go`; neither file is ever replaced by the other's.
 
 The mocks refer to your package's types through an import (`checkout.OrderRepo`), so
 interfaces that are unexported, or whose methods use unexported types, are refused.

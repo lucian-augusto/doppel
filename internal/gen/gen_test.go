@@ -26,8 +26,7 @@ func TestCheckedInMocksAreUpToDate(t *testing.T) {
 			"io.Writer=IOWriter",
 			"github.com/lucian-augusto/doppel/internal/gentest/other.Source",
 		}},
-		{Dir: "../gentest", Output: "doppel_external_mocks_test.go", Package: "gentest_test",
-			Interfaces: []string{"Store", "Box"}},
+		{Dir: "../gentest", Package: "gentest_test", Interfaces: []string{"Store", "Box"}},
 		{Dir: "../gentest/clash"},
 		{Dir: "../../examples/checkout"},
 		{Dir: "../../examples/backoff"},
@@ -923,6 +922,9 @@ func TestCommandRoundTrip(t *testing.T) {
 		{Config{Output: `a"é_test.go`}, `doppel gen -o "a\"é_test.go"`},
 		{Config{Interfaces: []string{"Repo"}, Output: "m_test.go", Package: "p_test"},
 			"doppel gen -i Repo -o m_test.go -package p_test"},
+		{Config{Output: DefaultExternalOutput, Package: "p_test"}, "doppel gen -package p_test"},
+		{Config{Output: DefaultOutput, Package: "p_test"}, "doppel gen -o doppel_mocks_test.go -package p_test"},
+		{Config{Output: DefaultExternalOutput, Package: "p"}, "doppel gen -o doppel_external_mocks_test.go -package p"},
 	} {
 		got := Command(tc.cfg)
 		if got != tc.want {
@@ -932,6 +934,20 @@ func TestCommandRoundTrip(t *testing.T) {
 		cfg, ok, err := Recorded([]byte(src))
 		if err != nil || !ok || Command(cfg) != got {
 			t.Errorf("Recorded(%q) = %+v, %v, %v; want the same command back", src, cfg, ok, err)
+		}
+	}
+}
+
+// Recorded gives the output file the command used, recorded or not.
+func TestRecordedOutput(t *testing.T) {
+	for line, want := range map[string]string{
+		"// doppel gen":                         DefaultOutput,
+		"// doppel gen -package p_test":         DefaultExternalOutput,
+		"// doppel gen -o m_test.go -package p": "m_test.go",
+	} {
+		cfg, ok, err := Recorded([]byte(Header + "\n" + line + "\n"))
+		if err != nil || !ok || cfg.Output != want {
+			t.Errorf("Recorded(%q) = %+v, %v, %v; want Output %s", line, cfg, ok, err, want)
 		}
 	}
 }

@@ -8,7 +8,7 @@ package gentest
 
 //go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen
 //go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen -o doppel_foreign_mocks_test.go -i net/http.RoundTripper,io.Writer=IOWriter,github.com/lucian-augusto/doppel/internal/gentest/other.Source
-//go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen -package gentest_test -o doppel_external_mocks_test.go -i Store,Box
+//go:generate go run github.com/lucian-augusto/doppel/cmd/doppel gen -package gentest_test -i Store,Box
 
 import (
 	"context"
