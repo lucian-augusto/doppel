@@ -33,7 +33,8 @@ func ExampleEq() {
 }
 
 func ExampleSame() {
-	a, b := &strings.Builder{}, &strings.Builder{}
+	type order struct{ ID string }
+	a, b := &order{ID: "o-1"}, &order{ID: "o-1"}
 	fmt.Println(match.Eq(a).Matches(b))   // equal values
 	fmt.Println(match.Same(a).Matches(b)) // not the same pointer
 	fmt.Println(match.Same(a).Matches(a))
