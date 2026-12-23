@@ -79,6 +79,31 @@ func TestGenWithInterfaceNamesAndOutputFile(t *testing.T) {
 	}
 }
 
+// -package svc_test writes the mocks into the external test package, and
+// check regenerates them there, as the file records.
+func TestGenIntoExternalTestPackage(t *testing.T) {
+	dir := module(t)
+
+	code, out, errOut := runCLI("gen", "-package", "svc_test")
+	if code != 0 || out != "doppel: wrote doppel_mocks_test.go (MockGreeter)\n" {
+		t.Fatalf("gen: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "doppel_mocks_test.go"))
+	if err != nil || !strings.Contains(string(src), "\npackage svc_test\n") ||
+		!strings.Contains(string(src), "var _ svc.Greeter = (*MockGreeter)(nil)") {
+		t.Fatalf("generated file: %v\n%s", err, src)
+	}
+	code, out, errOut = runCLI("check")
+	if code != 0 || out != "doppel: doppel_mocks_test.go is up to date (MockGreeter)\n" {
+		t.Errorf("check: code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	code, _, errOut = runCLI("gen", "-package", "other")
+	if code != 1 || !strings.Contains(errOut, "doppel: -package other: package example.com/tmp is named svc") {
+		t.Errorf("gen -package other: code %d, stderr %q", code, errOut)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"generate"}, {"gen", "-unknown"}, {"clean", "-unknown"}, {"check", "-unknown"},

@@ -2,7 +2,7 @@
 //
 // Usage:
 //
-//	doppel gen [-i Iface1,path/to/pkg.Iface2] [-o file_test.go] [packages]
+//	doppel gen [-i Iface1,path/to/pkg.Iface2] [-o file_test.go] [-package name] [packages]
 //	doppel check [packages]
 //	doppel clean [-n] [packages]
 //
@@ -13,8 +13,11 @@
 // Name=Other names the mock MockOther instead of MockName.
 //
 // Mocks for each package are written to doppel_mocks_test.go in that
-// package's directory. Each file records the command that wrote it on its
-// second line.
+// package's directory, in the package itself. -package pkg_test writes them
+// into its external test package instead, for tests written there: the mocks
+// then refer to the package's types through an import, so they can't mock an
+// interface that uses unexported ones. Each file records the command that
+// wrote it on its second line.
 //
 // check writes nothing. It regenerates every generated file in the packages'
 // directories in memory, with the command the file records, and exits with
@@ -45,7 +48,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-const usage = `usage: doppel gen [-i Iface1,path/to/pkg.Iface2] [-o file_test.go] [packages]
+const usage = `usage: doppel gen [-i Iface1,path/to/pkg.Iface2] [-o file_test.go] [-package name] [packages]
        doppel check [packages]
        doppel clean [-n] [packages]`
 
@@ -72,11 +75,13 @@ func runGen(args []string, stdout, stderr io.Writer) int {
 	ifaces := flags.String("i", "", "comma-separated interfaces to mock: Name, or path/to/pkg.Name for another "+
 		"package's; Name=Other renames the mock (default: those marked "+gen.Directive+")")
 	out := flags.String("o", gen.DefaultOutput, "_test.go file name written in each package's directory")
+	pkg := flags.String("package", "", "package of the generated files: the package's own name (default), "+
+		"or that name followed by _test, for its external tests")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 
-	cfg := gen.Config{Patterns: flags.Args(), Output: *out}
+	cfg := gen.Config{Patterns: flags.Args(), Output: *out, Package: *pkg}
 	if *ifaces != "" {
 		for _, n := range strings.Split(*ifaces, ",") {
 			if n = strings.TrimSpace(n); n != "" {
