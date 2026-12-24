@@ -458,6 +458,37 @@ What to know:
 The [package documentation](https://pkg.go.dev/github.com/lucian-augusto/doppel/mock#hdr-Recorded_arguments)
 has the full rules.
 
+## Compatibility
+
+From v1.0.0, doppel follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
+a v1.x release doesn't break code that compiled and passed with an earlier v1 release.
+The promise covers:
+
+- the exported API of `mock`, `match`, `assert` and `clock`, except the engine names
+  below;
+- the API of generated mocks: constructors, `When`, `Verify`, `Calls`, the `...Matching`
+  methods, and the methods of the stubs they return. A file regenerated with a later
+  v1 release keeps all of it, though it may add to it;
+- the `doppel` command's subcommands and flags, and the commands recorded in generated
+  files, so `doppel check` can still regenerate files written by earlier v1 releases.
+
+It doesn't cover:
+
+- the engine behind generated mocks: `Base`, `Method`, `Call`, `ArgMatcher`, `NewBase`,
+  `NewMethod`, `ArgOf` and `Value` in `mock`. Tests don't use them, and they are versioned
+  separately, by `mock.GeneratedCodeV1`: a minor release may change them, and then old
+  generated files fail to compile on that line until you run `go generate ./...`;
+- the contents of generated files beyond their API;
+- the wording of failure messages and of the `doppel` command's output;
+- `internal/`, `examples/` and `testdata/`.
+
+Fixing a bug may change behaviour that matched the bug; such fixes are listed in the
+[CHANGELOG](CHANGELOG.md).
+
+doppel supports the Go releases that the Go team supports: the two most recent.
+`go.mod` states the oldest it builds with. Requiring a newer Go once an older one is no
+longer supported happens in a minor release, not a major one.
+
 ## Roadmap
 
 1. ~~Generic mock core~~
