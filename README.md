@@ -157,6 +157,10 @@ package's own `doppel_mocks_test.go`; neither file is ever replaced by the other
 The mocks refer to your package's types through an import (`checkout.OrderRepo`), so
 interfaces that are unexported, or whose methods use unexported types, are refused.
 `-package` takes your package's name (the default) or that name followed by `_test`.
+`go generate` sets `$GOPACKAGE` to the name of the package holding the line, so
+`-package ${GOPACKAGE}_test` in a file of the package itself, or `-package $GOPACKAGE`
+in an external test file, gives the same line for every package; the generated file
+records the name itself.
 A test binary holds both packages' test files, and each registers its mocks for
 `mock.Inject`, so an interface can be mocked in only one of them; generic interfaces,
 which aren't registered, are the exception.
