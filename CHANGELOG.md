@@ -7,6 +7,11 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+### Added
+
+- A Compatibility section in the README: what v1 releases promise to keep, and what
+  they don't, such as the engine behind generated mocks.
+
 ## [0.7.0] - 2026-12-23
 
 Requires Go 1.26 or newer. **Breaking:** `assert.Len`, deprecated in v0.6.0, is removed;
