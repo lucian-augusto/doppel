@@ -449,6 +449,37 @@ func TestFakeWithTimeoutNestedAndAfterFunc(t *testing.T) {
 	}
 }
 
+func TestFakeAdvanceAfterNestedContextParentCancels(t *testing.T) {
+	type valueKey struct{}
+	stopCause := errors.New("parent stopped")
+	for range 100 {
+		f := NewFake(t, start)
+		root, cancelRoot := context.WithCancelCause(t.Context())
+		outer, cancelOuter := f.WithTimeout(root, time.Hour)
+		inner, cancelInner := f.WithTimeout(context.WithValue(outer, valueKey{}, 1), time.Minute)
+		cancelRoot(stopCause)
+
+		advanced := make(chan struct{})
+		go func() {
+			f.Advance(time.Minute)
+			close(advanced)
+		}()
+		select {
+		case <-advanced:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Advance blocked after root context cancellation")
+		}
+
+		// The parent cancellation may have reached the inner context first, or
+		// the fake deadline may have fired before that asynchronous propagation.
+		if err := inner.Err(); err != context.Canceled && err != context.DeadlineExceeded {
+			t.Errorf("inner.Err() = %v, want a completed context", err)
+		}
+		cancelInner()
+		cancelOuter()
+	}
+}
+
 func TestFakeWithTimeoutConcurrent(t *testing.T) {
 	f := NewFake(t, start)
 	var wg sync.WaitGroup
