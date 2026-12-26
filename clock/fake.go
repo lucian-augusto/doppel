@@ -24,11 +24,12 @@ type Fake struct {
 	t            testing.TB
 	blockTimeout time.Duration
 
-	mu      sync.Mutex
-	changed *sync.Cond
-	now     time.Time
-	realAt  time.Time    // the real time when now last changed, for fake contexts' real deadlines
-	pending []*fakeTimer // active timers, in creation order
+	advanceMu sync.Mutex // serializes Advance and Set while a context expires outside mu
+	mu        sync.Mutex
+	changed   *sync.Cond
+	now       time.Time
+	realAt    time.Time    // the real time when now last changed, for fake contexts' real deadlines
+	pending   []*fakeTimer // active timers, in creation order
 }
 
 // NewFake returns a Fake clock reading start.
@@ -96,9 +97,15 @@ func (f *Fake) Advance(d time.Duration) {
 		f.t.Fatalf("clock.Fake.Advance(%s): time cannot go backwards", d)
 		return
 	}
+	f.advanceMu.Lock()
+	defer f.advanceMu.Unlock()
+	f.advanceTo(f.Now().Add(d))
+}
+
+// advanceTo moves the clock to target with advanceMu held.
+func (f *Fake) advanceTo(target time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	target := f.now.Add(d)
 	for {
 		var next *fakeTimer
 		for _, ft := range f.pending {
@@ -122,13 +129,15 @@ func (f *Fake) Advance(d time.Duration) {
 // Set moves the clock forward to at, like Advance.
 func (f *Fake) Set(at time.Time) {
 	f.t.Helper()
+	f.advanceMu.Lock()
+	defer f.advanceMu.Unlock()
 	now := f.Now()
 	if at.Before(now) {
 		f.t.Fatalf("clock.Fake.Set: %s is before the current time %s; time cannot go backwards",
 			at.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
 		return
 	}
-	f.Advance(at.Sub(now))
+	f.advanceTo(at)
 }
 
 // BlockUntil waits until at least n timers, tickers or sleeps are pending.
@@ -328,7 +337,13 @@ func (f *Fake) fireLocked(ft *fakeTimer) {
 		go ft.fn()
 	}
 	if ft.expire != nil {
+		f.removeLocked(ft)
+		// Cancellation can call through a parent context's Done method and
+		// stop its timer on this same Fake.
+		f.mu.Unlock()
+		defer f.mu.Lock()
 		ft.expire()
+		return
 	}
 	if ft.period > 0 {
 		ft.when = ft.when.Add(ft.period)
@@ -359,7 +374,7 @@ type fakeTimer struct {
 	period time.Duration
 	ch     chan time.Time
 	fn     func()
-	expire func() // run as the timer fires, with f.mu held: must not call f
+	expire func() // runs synchronously as the timer fires, outside f.mu
 	active bool
 }
 
@@ -530,8 +545,8 @@ func (c *fakeContext) String() string {
 // has ended, inner has too, and its Err wins, as in the context package: the
 // cause is then the parent's. Err and the cause (inner's) are set before Done
 // closes, and the AfterFunc functions, which cancel derived contexts, run
-// before it returns. It may run with the Fake's lock held: none of this calls
-// the Fake.
+// before it returns. Cancelling inner can call Done on a parent using the
+// same Fake, so finish runs without the Fake's lock held.
 func (c *fakeContext) finish(err, cause error) {
 	c.mu.Lock()
 	if c.err != nil {
