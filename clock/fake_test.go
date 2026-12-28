@@ -512,6 +512,28 @@ func TestFakeAdvanceHidesTimeWhileContextsExpire(t *testing.T) {
 	}
 }
 
+// A context's cancel func waits for a move to end, like the Fake's methods.
+func TestFakeCancelWaitsWhileContextsExpire(t *testing.T) {
+	for range 300 {
+		f := NewFake(t, start)
+		woken := f.NewTimer(time.Second)
+		ctx1, cancel1 := f.WithTimeout(t.Context(), 2*time.Second)
+		ctx2, cancel2 := f.WithTimeout(t.Context(), 5*time.Second)
+		cancelled := make(chan struct{})
+		go func() {
+			defer close(cancelled)
+			<-woken.C()
+			cancel2()
+		}()
+		f.Advance(10 * time.Second)
+		<-cancelled
+		if ctx1.Err() != context.DeadlineExceeded || ctx2.Err() != context.DeadlineExceeded {
+			t.Fatalf("ctx1 %v, ctx2 %v; want both %v", ctx1.Err(), ctx2.Err(), context.DeadlineExceeded)
+		}
+		cancel1()
+	}
+}
+
 func TestFakeWithTimeoutConcurrent(t *testing.T) {
 	f := NewFake(t, start)
 	var wg sync.WaitGroup

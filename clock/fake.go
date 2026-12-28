@@ -275,8 +275,8 @@ func (f *Fake) WithDeadlineCause(
 		c.finish(inner.Err(), nil)
 		c.timer.remove()
 	})
-	return c, func() {
-		c.timer.remove()
+	return c, func() { // test code's, so it waits for a move like Stop
+		c.timer.Stop()
 		c.finish(context.Canceled, nil)
 	}
 }
@@ -336,9 +336,6 @@ func (f *Fake) deadlines() int {
 	return len(f.pending) - f.waitingLocked()
 }
 
-// scheduleLocked schedules ft to fire in d, or fires it now if d <= 0. It
-// returns what fireLocked returns then, for the caller to run after
-// unlocking f.mu.
 // lockSettled locks f.mu once no context is expiring (see Fake.expiring).
 // Every method the code under test calls locks with it; only the context
 // package's calls into a fakeContext, which can come from the expiring
@@ -350,6 +347,9 @@ func (f *Fake) lockSettled() {
 	}
 }
 
+// scheduleLocked schedules ft to fire in d, or fires it now if d <= 0. It
+// returns what fireLocked returns then, for the caller to run after
+// unlocking f.mu.
 func (f *Fake) scheduleLocked(ft *fakeTimer, d time.Duration) (expire func()) {
 	ft.when = f.now.Add(d)
 	if d <= 0 {
@@ -417,8 +417,8 @@ func (ft *fakeTimer) Stop() bool {
 }
 
 // remove stops a context's timer. Unlike Stop, it doesn't wait for an
-// expiring context: a fakeContext's Done and Err use it, and the context
-// package calls them while a context expires.
+// expiring context: a fakeContext's Done and Err use it, which the context
+// package calls while a context expires, and so does its AfterFunc hook.
 func (ft *fakeTimer) remove() {
 	ft.f.mu.Lock()
 	defer ft.f.mu.Unlock()
