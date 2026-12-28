@@ -518,6 +518,10 @@ func TestFakeCancelWaitsWhileContextsExpire(t *testing.T) {
 		f := NewFake(t, start)
 		woken := f.NewTimer(time.Second)
 		ctx1, cancel1 := f.WithTimeout(t.Context(), 2*time.Second)
+		for range 5 { // children make ctx1 take longer to end, widening the window
+			_, cancel := context.WithCancel(ctx1)
+			defer cancel()
+		}
 		ctx2, cancel2 := f.WithTimeout(t.Context(), 5*time.Second)
 		cancelled := make(chan struct{})
 		go func() {
