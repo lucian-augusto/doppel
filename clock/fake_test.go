@@ -449,6 +449,95 @@ func TestFakeWithTimeoutNestedAndAfterFunc(t *testing.T) {
 	}
 }
 
+// Issue #69: expiring a context cancels it, and the context package then
+// calls its parent's Done. When the parent is another context of the Fake
+// whose own parent has just been cancelled, Done stops the parent's timer.
+func TestFakeAdvanceAfterNestedParentCancelled(t *testing.T) {
+	type key struct{}
+	for range 100 {
+		f := NewFake(t, start)
+		root, cancelRoot := context.WithCancel(t.Context())
+		outer, cancelOuter := f.WithTimeout(root, time.Hour)
+		inner, cancelInner := f.WithTimeout(context.WithValue(outer, key{}, 1), time.Minute)
+		cancelRoot()
+
+		advanced := make(chan struct{})
+		go func() {
+			defer close(advanced)
+			f.Advance(time.Minute)
+		}()
+		select {
+		case <-advanced:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Advance hung")
+		}
+		if outer.Err() != context.Canceled || inner.Err() == nil {
+			t.Fatalf("outer %v, inner %v", outer.Err(), inner.Err())
+		}
+		cancelInner()
+		cancelOuter()
+	}
+}
+
+// Advance ends contexts without the Fake's lock held (#69), but other
+// goroutines still only see the clock once it has moved.
+func TestFakeAdvanceHidesTimeWhileContextsExpire(t *testing.T) {
+	for range 300 {
+		f := NewFake(t, start)
+		woken := f.NewTimer(time.Second)
+		ctx, cancel := f.WithTimeout(t.Context(), 2*time.Second)
+		type seen struct {
+			now   time.Time
+			timer Timer
+		}
+		got := make(chan seen)
+		go func() {
+			<-woken.C()
+			got <- seen{f.Now(), f.NewTimer(time.Second)}
+		}()
+		f.Advance(10 * time.Second)
+		s := <-got
+		if want := start.Add(10 * time.Second); !s.now.Equal(want) {
+			t.Fatalf("Now = %s during Advance, want %s", s.now, want)
+		}
+		select {
+		case at := <-s.timer.C():
+			t.Fatalf("a timer created during Advance fired at %s", at)
+		default:
+		}
+		if ctx.Err() != context.DeadlineExceeded {
+			t.Fatalf("ctx: %v", ctx.Err())
+		}
+		cancel()
+	}
+}
+
+// A context's cancel func waits for a move to end, like the Fake's methods.
+func TestFakeCancelWaitsWhileContextsExpire(t *testing.T) {
+	for range 300 {
+		f := NewFake(t, start)
+		woken := f.NewTimer(time.Second)
+		ctx1, cancel1 := f.WithTimeout(t.Context(), 2*time.Second)
+		for range 5 { // children make ctx1 take longer to end, widening the window
+			_, cancel := context.WithCancel(ctx1)
+			defer cancel()
+		}
+		ctx2, cancel2 := f.WithTimeout(t.Context(), 5*time.Second)
+		cancelled := make(chan struct{})
+		go func() {
+			defer close(cancelled)
+			<-woken.C()
+			cancel2()
+		}()
+		f.Advance(10 * time.Second)
+		<-cancelled
+		if ctx1.Err() != context.DeadlineExceeded || ctx2.Err() != context.DeadlineExceeded {
+			t.Fatalf("ctx1 %v, ctx2 %v; want both %v", ctx1.Err(), ctx2.Err(), context.DeadlineExceeded)
+		}
+		cancel1()
+	}
+}
+
 func TestFakeWithTimeoutConcurrent(t *testing.T) {
 	f := NewFake(t, start)
 	var wg sync.WaitGroup
