@@ -7,6 +7,10 @@ versions may contain breaking changes; they will be listed here.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-28
+
+Requires Go 1.26 or newer. A fix for `clock.Fake`; no API changes.
+
 ### Added
 
 - A Compatibility section in the README: what v1 releases promise to keep, and what
@@ -313,7 +317,8 @@ The first release. Requires Go 1.26 or newer.
   `Delay` on mock stubs uses the fake time and ends early when the call's context
   is cancelled.
 
-[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/lucian-augusto/doppel/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/lucian-augusto/doppel/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/lucian-augusto/doppel/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lucian-augusto/doppel/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lucian-augusto/doppel/compare/v0.4.0...v0.5.0
