@@ -479,6 +479,39 @@ func TestFakeAdvanceAfterNestedParentCancelled(t *testing.T) {
 	}
 }
 
+// Advance ends contexts without the Fake's lock held (#69), but other
+// goroutines still only see the clock once it has moved.
+func TestFakeAdvanceHidesTimeWhileContextsExpire(t *testing.T) {
+	for range 300 {
+		f := NewFake(t, start)
+		woken := f.NewTimer(time.Second)
+		ctx, cancel := f.WithTimeout(t.Context(), 2*time.Second)
+		type seen struct {
+			now   time.Time
+			timer Timer
+		}
+		got := make(chan seen)
+		go func() {
+			<-woken.C()
+			got <- seen{f.Now(), f.NewTimer(time.Second)}
+		}()
+		f.Advance(10 * time.Second)
+		s := <-got
+		if want := start.Add(10 * time.Second); !s.now.Equal(want) {
+			t.Fatalf("Now = %s during Advance, want %s", s.now, want)
+		}
+		select {
+		case at := <-s.timer.C():
+			t.Fatalf("a timer created during Advance fired at %s", at)
+		default:
+		}
+		if ctx.Err() != context.DeadlineExceeded {
+			t.Fatalf("ctx: %v", ctx.Err())
+		}
+		cancel()
+	}
+}
+
 func TestFakeWithTimeoutConcurrent(t *testing.T) {
 	f := NewFake(t, start)
 	var wg sync.WaitGroup
