@@ -449,6 +449,36 @@ func TestFakeWithTimeoutNestedAndAfterFunc(t *testing.T) {
 	}
 }
 
+// Issue #69: expiring a context cancels it, and the context package then
+// calls its parent's Done. When the parent is another context of the Fake
+// whose own parent has just been cancelled, Done stops the parent's timer.
+func TestFakeAdvanceAfterNestedParentCancelled(t *testing.T) {
+	type key struct{}
+	for range 100 {
+		f := NewFake(t, start)
+		root, cancelRoot := context.WithCancel(t.Context())
+		outer, cancelOuter := f.WithTimeout(root, time.Hour)
+		inner, cancelInner := f.WithTimeout(context.WithValue(outer, key{}, 1), time.Minute)
+		cancelRoot()
+
+		advanced := make(chan struct{})
+		go func() {
+			defer close(advanced)
+			f.Advance(time.Minute)
+		}()
+		select {
+		case <-advanced:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Advance hung")
+		}
+		if outer.Err() != context.Canceled || inner.Err() == nil {
+			t.Fatalf("outer %v, inner %v", outer.Err(), inner.Err())
+		}
+		cancelInner()
+		cancelOuter()
+	}
+}
+
 func TestFakeWithTimeoutConcurrent(t *testing.T) {
 	f := NewFake(t, start)
 	var wg sync.WaitGroup

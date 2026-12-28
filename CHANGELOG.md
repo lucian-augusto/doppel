@@ -12,6 +12,14 @@ versions may contain breaking changes; they will be listed here.
 - A Compatibility section in the README: what v1 releases promise to keep, and what
   they don't, such as the engine behind generated mocks.
 
+### Fixed
+
+- `clock.Fake.Advance` and `Set` could hang when a context of the `Fake` expired
+  while its parent, another context of the same `Fake` (through `context.WithValue`,
+  say), was ending because its own parent had been cancelled
+  ([#69](https://github.com/lucian-augusto/doppel/issues/69)). Contexts now expire
+  without the `Fake`'s lock held. Since v0.6.0.
+
 ## [0.7.0] - 2026-12-23
 
 Requires Go 1.26 or newer. **Breaking:** `assert.Len`, deprecated in v0.6.0, is removed;

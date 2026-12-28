@@ -24,6 +24,10 @@ type Fake struct {
 	t            testing.TB
 	blockTimeout time.Duration
 
+	// moving is held by Advance and Set for the whole move: contexts expire
+	// without mu held, and another move must not run in between.
+	moving sync.Mutex
+
 	mu      sync.Mutex
 	changed *sync.Cond
 	now     time.Time
@@ -96,9 +100,31 @@ func (f *Fake) Advance(d time.Duration) {
 		f.t.Fatalf("clock.Fake.Advance(%s): time cannot go backwards", d)
 		return
 	}
+	f.moving.Lock()
+	defer f.moving.Unlock()
+	f.moveTo(f.Now().Add(d))
+}
+
+// Set moves the clock forward to at, like Advance.
+func (f *Fake) Set(at time.Time) {
+	f.t.Helper()
+	f.moving.Lock()
+	defer f.moving.Unlock()
+	now := f.Now()
+	if at.Before(now) {
+		f.t.Fatalf("clock.Fake.Set: %s is before the current time %s; time cannot go backwards",
+			at.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
+		return
+	}
+	f.moveTo(at)
+}
+
+// moveTo moves the clock to target, firing the timers due on the way, with
+// f.moving held. A context's deadline expires without f.mu held: cancelling
+// the context can call its parent's Done, which may stop a timer of f.
+func (f *Fake) moveTo(target time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	target := f.now.Add(d)
 	for {
 		var next *fakeTimer
 		for _, ft := range f.pending {
@@ -110,25 +136,17 @@ func (f *Fake) Advance(d time.Duration) {
 			break
 		}
 		if next.when.After(f.now) {
-			f.now = next.when
+			f.now, f.realAt = next.when, time.Now()
 		}
-		f.fireLocked(next)
+		if expire := f.fireLocked(next); expire != nil {
+			f.mu.Unlock()
+			expire()
+			f.mu.Lock()
+		}
 	}
 	f.now = target
 	f.realAt = time.Now()
 	f.changed.Broadcast()
-}
-
-// Set moves the clock forward to at, like Advance.
-func (f *Fake) Set(at time.Time) {
-	f.t.Helper()
-	now := f.Now()
-	if at.Before(now) {
-		f.t.Fatalf("clock.Fake.Set: %s is before the current time %s; time cannot go backwards",
-			at.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
-		return
-	}
-	f.Advance(at.Sub(now))
 }
 
 // BlockUntil waits until at least n timers, tickers or sleeps are pending.
@@ -239,8 +257,11 @@ func (f *Fake) WithDeadlineCause(
 	// Scheduled before the hook below, so the hook's Stop can't come first and
 	// leave the timer pending.
 	f.mu.Lock()
-	f.scheduleLocked(c.timer, deadline.Sub(f.now))
+	expire := f.scheduleLocked(c.timer, deadline.Sub(f.now))
 	f.mu.Unlock()
+	if expire != nil { // the deadline has passed
+		expire()
+	}
 	context.AfterFunc(inner, func() { // parent done, or c finished
 		c.finish(inner.Err(), nil)
 		c.timer.Stop()
@@ -306,18 +327,23 @@ func (f *Fake) deadlines() int {
 	return len(f.pending) - f.waitingLocked()
 }
 
-func (f *Fake) scheduleLocked(ft *fakeTimer, d time.Duration) {
+// scheduleLocked schedules ft to fire in d, or fires it now if d <= 0. It
+// returns what fireLocked returns then, for the caller to run after
+// unlocking f.mu.
+func (f *Fake) scheduleLocked(ft *fakeTimer, d time.Duration) (expire func()) {
 	ft.when = f.now.Add(d)
 	if d <= 0 {
-		f.fireLocked(ft)
-		return
+		return f.fireLocked(ft)
 	}
 	ft.active = true
 	f.pending = append(f.pending, ft)
 	f.changed.Broadcast()
+	return nil
 }
 
-func (f *Fake) fireLocked(ft *fakeTimer) {
+// fireLocked fires ft. For a context's timer it returns the function that
+// ends the context, which the caller must run after unlocking f.mu.
+func (f *Fake) fireLocked(ft *fakeTimer) (expire func()) {
 	if ft.ch != nil {
 		select {
 		case ft.ch <- ft.when:
@@ -327,14 +353,12 @@ func (f *Fake) fireLocked(ft *fakeTimer) {
 	if ft.fn != nil {
 		go ft.fn()
 	}
-	if ft.expire != nil {
-		ft.expire()
-	}
 	if ft.period > 0 {
 		ft.when = ft.when.Add(ft.period)
-		return
+		return nil
 	}
 	f.removeLocked(ft)
+	return ft.expire
 }
 
 func (f *Fake) removeLocked(ft *fakeTimer) bool {
@@ -359,7 +383,7 @@ type fakeTimer struct {
 	period time.Duration
 	ch     chan time.Time
 	fn     func()
-	expire func() // run as the timer fires, with f.mu held: must not call f
+	expire func() // ends a context as the timer fires; run without f.mu held
 	active bool
 }
 
@@ -530,8 +554,9 @@ func (c *fakeContext) String() string {
 // has ended, inner has too, and its Err wins, as in the context package: the
 // cause is then the parent's. Err and the cause (inner's) are set before Done
 // closes, and the AfterFunc functions, which cancel derived contexts, run
-// before it returns. It may run with the Fake's lock held: none of this calls
-// the Fake.
+// before it returns. It must run without the Fake's lock held: cancelling
+// inner makes the context package call parent's Done, and if parent is a
+// context of the same Fake, Done may stop its timer.
 func (c *fakeContext) finish(err, cause error) {
 	c.mu.Lock()
 	if c.err != nil {
